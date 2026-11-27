@@ -49,5 +49,23 @@ for (const [id, rig] of Object.entries(context.window.MV_CAST_ART)) {
   assert(0 <= left && left < x && x < right && right <= rig.size[0] + .5, id);
   assert(0 <= top && top < y && y < bottom && bottom <= rig.size[1] + .5, id);
 }
+// Both the offline renderer and the limited-colour switch use these dance frames.
+vm.runInContext(fs.readFileSync(path.join(root, 'data/pixel-cast.js'), 'utf8'), context);
+const pixels = context.window.MV_PIXEL_CAST;
+assert.deepEqual(Object.keys(pixels.frames).sort(), Object.keys(context.window.MV_CAST_ART).sort());
+const frameCount = Object.values(pixels.moves).reduce((count, move) => {
+  assert.equal(move.start, count);
+  assert(move.period > 0 && Number.isInteger(move.count) && move.count > 1);
+  return count + move.count;
+}, 0);
+for (const [id, frames] of Object.entries(pixels.frames)) {
+  const image = fs.readFileSync(path.join(root, 'art/pixel', id + '.webp'));
+  assert.equal(image.toString('ascii', 8, 12), 'WEBP', id);
+  assert.equal(frames.length, frameCount, id);
+  for (const [x, y, w, h, dx, dy] of frames) {
+    assert([x, y, w, h, dx, dy].every(Number.isInteger));
+    assert(x >= 0 && y >= 0 && w > 0 && h > 0);
+  }
+}
 assert.equal(context.window.MV_CAST_ART.gpt.rigid, true);
 console.log('Cast, portrait, language, isolated replacement and Feng/Tu centre positioning checks passed.');

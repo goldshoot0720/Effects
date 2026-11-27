@@ -11,7 +11,7 @@
 
    舞步（MOVES / ROUTINE）照 INSIDE IDENTITY 的編舞：彈跳、頭頂拍手、
    指天、中二病 pose、波浪手、踏步、跳躍、比心，含鏡像與輪唱錯拍。
-   沒有 WebGL2 或素材還沒解碼完時，px.js 會退回手繪的賽璐璐人物。
+   像素 MV 也可用同一套立繪預先輸出的限色舞步圖格。
    ===================================================================== */
 window.MV_PUPPET = (function () {
 'use strict';
@@ -120,7 +120,7 @@ function initGL() {
     return true;
   } catch (e) {
     broken = true; gl = null;
-    console.warn('[puppet] 退回手繪人物：', e.message);
+    console.warn('[puppet] WebGL 立繪未就緒', e.message);
     return false;
   }
 }
@@ -300,7 +300,7 @@ class Puppet {
   }
 
   /* pose: world angles (radians, y down); model: rig px -> buffer px */
-  solve(pose, model, measure) {
+  solve(pose, model, measure, onBounds) {
     const g = this.rig, rest = this.rest, L = g.l, Rr = g.r;
     const tl = this.torsoLen;
     const off = [pose.x * tl, pose.y * tl];
@@ -353,10 +353,11 @@ class Puppet {
       const [l, t, r, b] = bounds;
       const ax = m[0] * l, bx = m[0] * r, cx = m[2] * t, dx = m[2] * b;
       const ay = m[1] * l, by = m[1] * r, cy = m[3] * t, dy = m[3] * b;
-      x0 = Math.min(x0, m[4] + Math.min(ax, bx) + Math.min(cx, dx));
-      y0 = Math.min(y0, m[5] + Math.min(ay, by) + Math.min(cy, dy));
-      x1 = Math.max(x1, m[4] + Math.max(ax, bx) + Math.max(cx, dx));
-      y1 = Math.max(y1, m[5] + Math.max(ay, by) + Math.max(cy, dy));
+      const left = m[4] + Math.min(ax, bx) + Math.min(cx, dx), right = m[4] + Math.max(ax, bx) + Math.max(cx, dx);
+      const top = m[5] + Math.min(ay, by) + Math.min(cy, dy), bottom = m[5] + Math.max(ay, by) + Math.max(cy, dy);
+      x0 = Math.min(x0, left); x1 = Math.max(x1, right);
+      y0 = Math.min(y0, top); y1 = Math.max(y1, bottom);
+      if (onBounds) onBounds(left, top, right, bottom);
     }
     const J = this.joints, W = (m, p) => apply(M, apply(m, p));
     J.face = W(head, g.face); J.neck = W(chest, g.neck); J.pelvis = W(pelvis, g.pelvis);
@@ -634,7 +635,7 @@ function draw(ctx, o) {
     model = chain(T(Math.round(o.x), Math.round(o.y)), Sc(o.flip ? -s : s, s), T(-rig.pelvis[0], -pp.foot));
   }
   if (!o.box) {
-    const [x0, y0, x1, y1] = pp.solve(pose, model, true);
+    const [x0, y0, x1, y1] = pp.solve(pose, model, true, o.onBounds);
     bx = Math.floor(x0) - 3; by = Math.floor(y0) - 3;
     bw2 = Math.ceil(x1) + 3 - bx; bh2 = Math.ceil(y1) + 3 - by;
   }

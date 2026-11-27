@@ -23,6 +23,7 @@
     <AndroidAsset Include="..\..\..\css\archive.css" Link="Assets\Web\css\archive.css" />
     <AndroidAsset Include="..\..\..\js\archive.js" Link="Assets\Web\js\archive.js" />
     <AndroidAsset Include="..\..\..\art\reference\*.webp" Link="Assets\Web\art\reference\%(Filename)%(Extension)" />
+    <AndroidAsset Include="..\..\..\art\pixel\*.webp" Link="Assets\Web\art\pixel\%(Filename)%(Extension)" />
     <AndroidAsset Include="..\..\..\dance.html" Link="Assets\Web\dance.html" />
     <AndroidAsset Include="..\..\..\data\dance_ref.js" Link="Assets\Web\data\dance_ref.js" />
     <AndroidAsset Include="..\..\..\art\dance\**\*.jpg" Link="Assets\Web\art\dance\%(RecursiveDir)%(Filename)%(Extension)" />
@@ -35,6 +36,7 @@
     <AndroidAsset Include="..\..\..\js\puppet.js" Link="Assets\Web\js\puppet.js" />
     <AndroidAsset Include="..\..\..\data\songs.js" Link="Assets\Web\data\songs.js" />
     <AndroidAsset Include="..\..\..\data\cast.js" Link="Assets\Web\data\cast.js" />
+    <AndroidAsset Include="..\..\..\data\pixel-cast.js" Link="Assets\Web\data\pixel-cast.js" />
     <AndroidAsset Include="..\..\..\data\song\*.js" Link="Assets\Web\data\song\%(Filename)%(Extension)" />
     <AndroidAsset Include="..\..\..\audio\*.mp3" Link="Assets\Web\audio\%(Filename)%(Extension)" />
   </ItemGroup>

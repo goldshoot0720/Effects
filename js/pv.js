@@ -147,10 +147,16 @@ const STARS = document.createElement('canvas'); STARS.width = W; STARS.height = 
 const MOVES = ['wave', 'point', 'heart', 'clap', 'cheer', 'bounce', 'chuuni', 'jump'];
 // a bar-by-bar list for the dancing scenes, crossfaded by js/puppet.js
 const DANCE = ['clap', 'heart', 'cheer', 'wave', 'chuuni', 'jump', 'point', 'clap', 'cheer', 'heart'];
+// A translated lower third can use the empty space beside a moving figure.
+let captionObstacles = null;
+function reserveFigure(left, top, right, bottom) {
+  captionObstacles.push({ left: left - 14, top: top - 14, right: right + 14, bottom: bottom + 14 });
+}
 function fig(c, who, o) {
   if (!who || !window.MV_PUPPET) return;
   MV_PUPPET.draw(c, {
     id: who.id, x: o.x, y: o.y, h: o.h, t: o.t, beat: o.beat, move: o.move || 'bounce', i: o.i || 0, flip: o.flip,
+    onBounds: captionObstacles && reserveFigure,
     box: o.box, smooth: true, rim: o.rim === undefined ? 7 : o.rim, outline: o.outline === undefined ? '#ffffff' : o.outline, tint: o.tint,
     shadow: o.shadow === false ? null : { x: o.sx === undefined ? 16 : o.sx, y: o.sy === undefined ? 12 : o.sy, color: o.shadowColor || 'rgba(20,10,40,.32)' }
   });
@@ -402,9 +408,9 @@ function candy(str, cx, cy, size, maxW, appear, t, seed, opt) {
   // The band does not follow the dance, so the size stays put for the line.
   if (opt.translation && opt.limit != null) {
     const blockBottom = () => cy + ((rs.length - 1) * px * (latin ? 1.6 : 1.18)) / 2 + px / 2;
-    while (px > 78) {
+    while (px > 24) {
       const zh = Math.round(px * .88);
-      if (blockBottom() + 10 + zh * 1.15 <= opt.limit) break;
+      if (blockBottom() + 10 + zh * 1.38 <= opt.limit) break;
       px -= 4;
       rs = layout(px);
       evenRows();
@@ -465,35 +471,81 @@ function outlinedRows(lines, size, firstY, spacing, alpha, cx) {
   });
   ctx.restore();
 }
-// Keep the lower-third subtitle above the controls. Chinese is a separate
-// line under the source, and the source shrinks when the pair would collide.
-function subtitle(str, p, y, translation, insetLeft) {
-  const alpha = clamp(p * 4, 0, 1);
-  const floorY = Math.min(y || H * .9, subtitleCeiling);
-  const maxW = insetLeft ? W - insetLeft - 64 : W * .8;
-  const cx = insetLeft ? insetLeft + (W - insetLeft) / 2 : W / 2;
-  let pSize = 50, tSize = translation ? Math.round(pSize * .88) : 0;
-  const measure = () => {
-    const primary = rows(str, pSize, maxW);
-    const translated = translation ? rows(translation, tSize, maxW) : [];
-    const gap = translated.length ? Math.max(10, pSize * .18) : 0;
-    const pStep = pSize * 1.22, tStep = Math.max(tSize * 1.2, 1);
-    const stack = (primary.length - 1) * pStep + pSize * .62
-      + gap + (translated.length ? tSize * .62 + (translated.length - 1) * tStep : 0);
-    return { primary, translated, gap, pStep, tStep, stack };
-  };
-  let box = measure();
-  while (box.stack > 210 && pSize > 28) {
-    pSize -= 2;
-    tSize = translation ? Math.round(pSize * .88) : 0;
-    box = measure();
+// Wrap the subtitle pair into the available negative space around the cast.
+let lastCaption = null;
+function captionLayout(line, size, width) {
+  const zhSize = Math.round(size * .88);
+  const source = rows(line.text, size, width);
+  const zh = rows(line.translation, zhSize, width);
+  function maxWidth(lines, px) {
+    font(px, 800);
+    return Math.max(...lines.map(row => ctx.measureText(row).width));
   }
-  const primaryFirst = floorY - box.stack + pSize * .5;
-  outlinedRows(box.primary, pSize, primaryFirst, box.pStep, alpha, cx);
-  if (box.translated.length) {
-    const zhFirst = primaryFirst + (box.primary.length - 1) * box.pStep + pSize * .62 + box.gap + tSize * .5;
-    outlinedRows(box.translated, tSize, zhFirst, box.tStep, alpha, cx);
+  const w = Math.ceil(Math.max(maxWidth(source, size), maxWidth(zh, zhSize)) + size * .24);
+  const zhTop = source.length * size * 1.22 + size * .2;
+  const h = zhTop + zh.length * zhSize * 1.22;
+  return { source, zh, size, zhSize, zhTop, w, h };
+}
+function placeCaption(line, obstacles, floor, film) {
+  // Fixed candidate positions make a seek and a linear playback frame identical.
+  // Try complete words and short lines first, including in the paper gutters.
+  const top = 125;
+  if (lastCaption?.line !== line || lastCaption.floor !== floor || lastCaption.film !== film) {
+    const slots = [];
+    const words = line.text.match(/[A-Za-z]+/g) || [];
+    for (const size of [50, 42, 36, 30, 24]) {
+      font(size);
+      const longest = Math.max(0, ...words.map(word => ctx.measureText(word).width));
+      for (const fraction of [.8, .48, .36, .27, .22, .18, .15, .125, .103]) {
+        const width = W * fraction;
+        if (width < longest) continue;
+        const box = captionLayout(line, size, width);
+        if (box.h > floor - top) continue;
+        const layoutCost = (50 - size) * 12 + box.h * .10 + (box.source.length + box.zh.length) * 8;
+        const anchors = [.5, .72, .28, .76, .24, .80, .20, .87, .13, .94, .06];
+        if (film) {
+          const gutter = .1 + (133 + box.w / 2) / W;
+          anchors.push(gutter, 1 - gutter);
+        }
+        for (const anchor of anchors) {
+          const x = clamp(W * anchor - box.w / 2, 18, W - 18 - box.w);
+          const strip = film ? Math.max(0, W * .1 + 125 - x) + Math.max(0, x + box.w - (W * .9 - 125)) : 0;
+          for (const depth of [1, .75, .5, .25, 0]) {
+            const y = top + (floor - top - box.h) * depth;
+            const cost = layoutCost + Math.abs(anchor - .5) * 110 + (1 - depth) * 36 + strip * 3;
+            slots.push({ ...box, x, y, cost });
+          }
+        }
+      }
+    }
+    slots.sort((a, b) => a.cost - b.cost);
+    lastCaption = { line, film, floor, slots };
   }
+  return lastCaption.slots.find(b => obstacles.every(o => b.x >= o.right || b.x + b.w <= o.left ||
+                                                            b.y >= o.bottom || b.y + b.h <= o.top));
+}
+function subtitle(line, t, y, banner, film = false) {
+  const alpha = clamp((t - line.t) / .15, 0, 1);
+  const floor = Math.min(y || H * .9, subtitleCeiling);
+  if (line.translation) {
+    const obstacles = captionObstacles.slice();
+    if (banner) obstacles.push({ left: 0, top: H * .64 - 8, right: banner, bottom: H * .64 + 88 });
+    const box = placeCaption(line, obstacles, floor, film);
+    if (box) {
+      const cx = box.x + box.w / 2;
+      outlinedRows(box.source, box.size, box.y + box.size * .61, box.size * 1.22, alpha, cx);
+      outlinedRows(box.zh, box.zhSize, box.y + box.zhTop + box.zhSize * .61, box.zhSize * 1.22, alpha, cx);
+      return;
+    }
+  }
+  // Also retain a readable pair if a new scene fills every available corner.
+  const size = 50, width = banner ? W - banner - 64 : W * .8;
+  const cx = banner ? (W + banner) / 2 : W / 2;
+  const source = rows(line.text, size, width), zhSize = Math.round(size * .88);
+  const zh = line.translation ? rows(line.translation, zhSize, width) : [];
+  const sourceY = floor - (source.length - 1) * size * 1.22 - (zh.length ? zh.length * zhSize * 1.22 + 12 : 6);
+  outlinedRows(source, size, sourceY, size * 1.22, alpha, cx);
+  if (zh.length) outlinedRows(zh, zhSize, floor - (zh.length - 1) * zhSize * 1.22, zhSize * 1.22, alpha, cx);
 }
 
 // 殘光: a film strip with one character to a frame
@@ -543,19 +595,24 @@ function speech(line, p, tail, t, k) {
   const str = line.text;
   const maxW = 760;
   let px = str.length > 18 ? 52 : 64;
-  let rs = rows(str, px, maxW);
-  let zhSize = line.translation ? Math.round(px * .88) : 0;
+  let zhSize = Math.round(px * .88);
+  let zhWidth = 0;
   if (line.translation) {
-    font(zhSize);
-    while (zhSize > 18 && ctx.measureText(line.translation).width > maxW) {
-      px -= 2;
+    font(px);
+    const width = ctx.measureText(str).width;
+    // Keep a short Japanese phrase together when only its last kana would wrap.
+    if (!/\s/.test(str) && width > maxW && width <= maxW * 1.15) px = Math.floor(px * maxW / width);
+    do {
       zhSize = Math.round(px * .88);
       font(zhSize);
-    }
-    rs = rows(str, px, maxW);
+      zhWidth = ctx.measureText(line.translation).width;
+      if (zhWidth <= maxW || px <= 20) break;
+      px -= 2;
+    } while (true);
   }
+  const rs = rows(str, px, maxW);
   font(px);
-  const tw = Math.max(...rs.map(r => ctx.measureText(r).width));
+  const tw = Math.max(zhWidth, ...rs.map(r => ctx.measureText(r).width));
   const lineGap = line.translation ? 12 : 0;
   const content = rs.length * px * 1.25 + (line.translation ? lineGap + zhSize : 0);
   const bw = Math.max(360, tw + 140), bh = content + 52;
@@ -596,9 +653,9 @@ function speech(line, p, tail, t, k) {
     const lastY = firstY + (rs.length - 1) * px * 1.25;
     ctx.font = `900 ${Math.round(zhSize)}px ${FONT}`;
     ctx.fillStyle = '#1d1626';
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     const partial = [...line.translation].slice(0, Math.ceil([...line.translation].length * clamp(p * 2.2, 0, 1))).join('');
-    ctx.fillText(partial, cx, lastY + px * .55 + lineGap + zhSize * .45);
+    ctx.fillText(partial, cx - zhWidth / 2, lastY + px * .55 + lineGap + zhSize * .45);
   }
   ctx.restore();
   // anime emphasis marks next to the bubble
@@ -636,6 +693,8 @@ function scatter(line, t) {
 function petWin(who, x, y, w, h, col, t, i, p) {
   if (p <= 0) return;
   const s = easeBack(clamp(p, 0, 1));
+  if (captionObstacles) reserveFigure(x + w * (1 - s) / 2, y + h * (1 - s) / 2,
+                                      x + w * (1 + s) / 2, y + h * (1 + s) / 2);
   ctx.save();
   ctx.translate(x + w / 2, y + h / 2); ctx.scale(s, s); ctx.translate(-(x + w / 2), -(y + h / 2));
   ctx.fillStyle = 'rgba(40,20,60,.28)'; rrect(x + 14, y + 18, w, h, 22); ctx.fill();
@@ -767,6 +826,7 @@ function whoOf(seg, k) { return LEAD[(seg.who + (k || 0)) % LEAD.length]; }
 function songFrame(t, T, seg) {
   const cue = window.MV_STORY.__lyricCue(LINES, t, DUR, SONG.lang);
   const line = cue.line;
+  captionObstacles = line?.translation && (seg.mode === 'night' || seg.mode === 'desk' || seg.sub === 'film') ? [] : null;
   const bt = beatN(t), age = t - seg.t0;
   const banner = age < 1.8 && seg.label ? 500 : 0;
   if (seg.mode === 'night') {
@@ -778,7 +838,7 @@ function songFrame(t, T, seg) {
     fig(ctx, who, { ...base, x: W * .62, move: age < 2 ? 'wave' : DANCE, i: 0 });
     if (line) {
       scatter(line, t);
-      subtitle(line.text, (t - line.t) / .6, undefined, line.translation, banner);
+      subtitle(line, t, undefined, banner);
     }
   } else if (seg.mode === 'verse' && seg.sub === 'film') {
     bgPaper(t, seg);
@@ -789,7 +849,11 @@ function songFrame(t, T, seg) {
       const cs = [...line.text].filter(c => c.trim()), half = Math.ceil(cs.length / 2);
       filmStrip(W * .1, cs.slice(0, half), 0, cs.length, line, t, 1);
       filmStrip(W * .9, cs.slice(half), half, cs.length, line, t, -1);
-      subtitle(line.text, (t - line.t) / .6, undefined, line.translation, banner);
+      // The opaque film strips already cover the outer edges of the figure.
+      if (captionObstacles) captionObstacles = captionObstacles.map(o => ({
+        ...o, left: Math.max(W * .1 + 125, o.left), right: Math.min(W * .9 - 125, o.right)
+      })).filter(o => o.right > o.left);
+      subtitle(line, t, undefined, banner, true);
     } else { filmStrip(W * .1, [], 0, 1, { t: 1e9, d: 1 }, t, 1); filmStrip(W * .9, [], 0, 1, { t: 1e9, d: 1 }, t, -1); }
   } else if (seg.mode === 'verse') {
     bgPaper(t, seg);
@@ -808,8 +872,8 @@ function songFrame(t, T, seg) {
     if (line) {
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, W, H * .40); ctx.clip();
-      candy(line.text, W / 2, H * .20, 132, W * .86, line.t - .05, t, line.idx * 3,
-            { hop: true, maxRows: 2, translation: line.translation, limit: H * .38 });
+      candy(line.text, W / 2, H * (line.translation ? .185 : .20), 132, W * .86, line.t - .05, t, line.idx * 3,
+            { hop: true, maxRows: 2, translation: line.translation, limit: H * .34 });
       ctx.restore();
     }
   } else if (seg.mode === 'desk') {
@@ -818,8 +882,9 @@ function songFrame(t, T, seg) {
     const k = seg.who % Math.max(1, LEAD.length);
     petDesk(LEAD.slice(k).concat(LEAD.slice(0, k)), t, age);
     taskbar(t, 'PETS');
-    if (line) subtitle(line.text, (t - line.t) / .6, H * .86, line.translation, banner);
+    if (line) subtitle(line, t, H * .86, banner);
   }
+  captionObstacles = null;
   stinger(seg, t);
   hud(t, T, seg, seg.mode === 'verse' || seg.mode === 'desk');
 }

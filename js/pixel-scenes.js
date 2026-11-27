@@ -180,7 +180,8 @@ function brush(F, x, y, scale) {
   const T = (label, a, b, size, color = black) => F.text(label, x + a * scale, y + b * scale, size * scale, color, 'center', 900);
   const O = (a, b, w, h, color) => S([[a + 3, b], [a + w - 3, b], [a + w, b + 3],
     [a + w, b + h - 3], [a + w - 3, b + h], [a + 3, b + h], [a, b + h - 3], [a, b + 3]], color);
-  return { R, S, T, O };
+  const portrait = (id, a, b, w, h) => F.portrait(id, x + a * scale, y + b * scale, w * scale, h * scale);
+  return { R, S, T, O, portrait };
 }
 
 function star({ R }, x, y, color) {
@@ -438,13 +439,10 @@ const art = {
     B.O(35, 45, 30, 8, pink);
     B.R(18, 53, 64, 5, brown);
   },
-  phone(B) {
+  phone(B, g) {
     B.O(31, 4, 38, 58, '#6c547a'); B.O(34, 7, 32, 51, black);
     B.R(36, 12, 28, 40, '#d29ca3');
-    B.S([[39, 22], [40, 16], [47, 23], [54, 23], [61, 17], [62, 28],
-      [60, 43], [42, 43], [39, 34]], paper);
-    B.R(42, 25, 6, 4, copper); B.R(51, 24, 5, 4, black);
-    B.R(43, 32, 4, 2, black); B.R(54, 32, 4, 2, black); B.R(49, 36, 3, 2, pink);
+    B.portrait(g.shot.world === 'temple' ? 'bubu' : g.shot.cast[0], 36, 12, 28, 40);
     B.R(46, 55, 8, 1, paper);
   },
   crown(B) {
@@ -583,13 +581,9 @@ const art = {
     if (g.shot.caption.includes('37')) B.T('37', 50, 40, 10, page);
   },
   photo(B) {
-    B.O(19, 9, 62, 49, paper);
-    B.R(24, 13, 52, 34, '#729788');
-    for (let i = 0; i < 6; i++) {
-      const x = 26 + i * 8, y = 24 + i % 2 * 4;
-      B.O(x, y, 7, 9, [copper, paper, yellow, purple, page, cyan][i]);
-      B.R(x, y + 8, 7, 43 - y - 8, [red, brown, copper, blue, paper, purple][i]);
-    }
+    B.O(11, 4, 78, 54, paper);
+    B.R(16, 7, 68, 41, '#729788');
+    family.forEach((id, i) => B.portrait(id, 17 + i % 3 * 22, 7 + Math.floor(i / 3) * 21, 22, 20));
     B.R(38, 51, 24, 2, '#ac8993');
   }
 };
@@ -702,9 +696,7 @@ function castRow(g, F, cast, left, width, floor, height, move, labels, crop) {
   for (const [i, id] of cast.entries()) {
     const who = window.MV_STORY.__who(id);
     const x = left + gap * (i + .5);
-    const outfit = id === 'feng' && g.shot.world === 'arcade' && g.shot.prop === 'hall'
-      ? { cloth: '#6b648c', cloth2: '#3d375c', pants: '#3e415b', collar: '#e1d7ee' } : {};
-    F.figure({ ...who, ...outfit, x, y: floor, h, crop: crop ? h * .22 : 0, t: g.t, ph: i * .7, di: i,
+    F.figure({ ...who, x, y: floor, h, crop: crop ? h * .22 : 0, t: g.t, ph: i * .7, di: i,
       sing: g.F.level, dance: move, pose: move === 'lie' ? 'lie' : undefined,
       awake: g.shot.prop === 'auction' || (g.shot.prop === 'fur' && g.beatN % 4 < 2),
       shadowBack: '#1b1928' });
@@ -759,7 +751,7 @@ function draw(g, F, box, sheet) {
   const rowWidth = box.x + W - left;
   const labels = [];
   const move = sheet ? 'routine' : shot.move;
-  const crop = g.detail && twoRows && move !== 'lie';
+  const crop = twoRows && move !== 'lie';
   for (const [index, row] of rows.entries()) {
     const rowFloor = floor - (rows.length - 1 - index) * (rowHeight * 1.17 + rowGap);
     castRow(g, F, row, left, rowWidth, rowFloor, rowHeight, move, labels, crop);
