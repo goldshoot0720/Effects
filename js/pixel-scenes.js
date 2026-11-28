@@ -468,7 +468,7 @@ const art = {
     for (let i = 0; i < nums.length; i++) {
       const x = 13 + i * 15, y = 27 + Math.round(Math.sin(g.t * 5 + i) * (1 - Math.min(1, g.shotP * 5)) * 6);
       B.O(x, y, 13, 18, [pink, yellow, green, purple, cyan][i]);
-      B.T(nums[i], x + 6.5, y + 5, 7);
+      B.T('??', x + 6.5, y + 5, 6.5);
     }
     B.R(12, 50, 76, 2, yellow);
   },
