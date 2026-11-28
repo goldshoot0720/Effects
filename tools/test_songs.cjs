@@ -69,13 +69,23 @@ for (const meta of songs) {
   assert(!seenFiles.has(file)); seenFiles.add(file);
 }
 const japaneseJackpot = context.window.MV_SONG_DATA.s104;
+assert.deepEqual(Array.from(japaneseJackpot.sections, section => section.kind), ['verse', 'chorus', 'verse', 'chorus']);
 const lyricAt = time => story.__lyricCue(japaneseJackpot.lines, time, japaneseJackpot.analysis.duration, 'ja');
-assert.equal(lyricAt(57 - 3.4).gap, '');
-assert.equal(lyricAt(59 - 3.4).gap, '');
-assert.equal(lyricAt(111 - 3.4).gap, '');
-assert.equal(lyricAt(66.28).line.text, 'りょうけのおやもあつまる');
-assert.equal(lyricAt(66.28).line.translation, '兩家的父母也齊聚一堂');
-assert.equal(lyricAt(66.28).gap, '');
+// The PV clock includes the 3.4-second title. The vocal is sung three times.
+for (const pvTime of [57, 59, 70, 111]) {
+  const {line} = lyricAt(pvTime - 3.4);
+  assert.equal(line?.text, 'りょうけのおやもあつまる', 'Missing Japanese vocal at PV ' + pvTime);
+  assert.equal(line.translation, '兩家的父母也齊聚一堂');
+}
+for (const pvTime of [60, 69, 116]) {
+  const cue = lyricAt(pvTime - 3.4);
+  assert.equal(cue.line, null);
+  assert.equal(cue.gap, '');
+}
+const jackpotScenes = pixelScenes.cues(japaneseJackpot, songs.find(meta => meta.id === 's104'));
+for (const [audioTime, prop] of [[53, 'photo'], [67, 'photo'], [90, 'meal'], [108, 'photo']]) {
+  assert.equal(jackpotScenes.filter(scene => scene.t <= audioTime).at(-1).prop, prop);
+}
 // A translated take must not change the original story's shot times.
 const before = JSON.stringify(story.s028.shots);
 story.__forSong(context.window.MV_SONG_DATA['s028-ja']).shots[1].t = 999;

@@ -147,7 +147,7 @@ def parse_lrc(path, duration):
     return structure_lines(lines, duration)
 
 
-def parse_srt(path, duration, lang=None):
+def parse_srt(path, duration, lang=None, visual_sections=None):
     """Keep each edition's exact subtitle starts and ends, including silence."""
     path = os.fspath(path)
     with open(path, encoding='utf-8-sig') as f:
@@ -180,6 +180,15 @@ def parse_srt(path, duration, lang=None):
             lines[-1]['translation'] = translation
     if not lines:
         raise ValueError('Empty subtitles in ' + path)
+    if visual_sections:
+        for line in lines:
+            for index, section in enumerate(visual_sections):
+                if section['start'] <= line['t'] < section['end']:
+                    line.update(sec=index, kind=section['kind'])
+                    break
+            else:
+                raise ValueError(f"No visual section for subtitle at {line['t']} in {path}")
+        return lines, visual_sections
     return structure_lines(lines, duration)
 
 
@@ -306,7 +315,7 @@ def build(only=None):
         lines, sections = ([], [])
         srt = os.path.join(LYRICS, sid + '.srt')
         if os.path.exists(srt):
-            lines, sections = parse_srt(srt, an['duration'], meta['lang'])
+            lines, sections = parse_srt(srt, an['duration'], meta['lang'], meta.get('visualSections'))
         elif os.path.exists(lrc):
             lines, sections = parse_lrc(lrc, an['duration'])
         else:

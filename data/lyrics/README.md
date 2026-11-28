@@ -19,6 +19,8 @@
 `data/song_sources.json` 定義來源檔名、語言、故事原曲及 PV 編號。
 `data/import-neweffects.json` 記錄來源 repository、checkout revision、來源檔
 SHA-256 與是否為尚未提交的工作目錄內容。匯入程式唯讀來源 checkout。
+單一來源檔更新時，以該檔的 `revision` 查找對應版本。日文頭獎篇的
+`visualSections` 保留舊版 PV 的四段分鏡，讓副歌補回的重唱沿用同一個場景。
 若來源尚未輸出 SRT，僅以該版 `lyrics-<lang>.txt` 與 `timings-<lang>.json`
 生成，保留實際重唱與明確略唱紀錄，不借用其他語言的時間。
 

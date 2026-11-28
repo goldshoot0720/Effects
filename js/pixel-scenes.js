@@ -145,11 +145,11 @@ const stories = {
     [8, 'meal', family, '全家共享', 'bounce'],
     [9, 'money', party, '招財喵布布', 'wave'],
     [10, 'photo', family, '全家福', 'clap'],
-    [14, 'cake', party, '塗哥的生日願望', 'bounce'],
-    [15, 'lottery', party, '威力彩頭獎', 'clap'],
-    [16, 'meal', party, '六人份・4800'],
-    [17, 'money', party, '分紅・2025 萬', 'cheer'],
-    [18, 'photo', family, '全家福', 'heart']
+    [[14, 14, 15, 14], 'cake', party, '塗哥的生日願望', 'bounce'],
+    [[15, 15, 16, 15], 'lottery', party, '威力彩頭獎', 'clap'],
+    [[16, 16, 17, 16], 'meal', party, '六人份・4800'],
+    [[17, 17, 18, 17], 'money', party, '分紅・2025 萬', 'cheer'],
+    [[18, 18, 19, 18], 'photo', family, '全家福', 'heart']
   ]]
 };
 

@@ -1030,7 +1030,7 @@ function load(id, cb, isCurrent) {
   if (songLoading.has(id)) return;
   songLoading.add(id);
   const s = document.createElement('script');
-  s.src = 'data/song/' + meta.id + '.js?v=2.7.2';
+  s.src = 'data/song/' + meta.id + '.js?v=2.7.3';
   s.onload = () => {
     songLoading.delete(id);
     const list = songWaiters[id] || [];

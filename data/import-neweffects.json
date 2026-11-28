@@ -556,11 +556,12 @@
         },
         {
           "path": "統一發票頭獎得主鋒兄威力彩頭獎得主塗哥(日文歌詞).srt",
-          "sha256": "397b7162bccbf17a4c044ef9e51147434e6ab3e8ebf0b2754f4a0ad47e68d96d",
-          "state": "committed"
+          "sha256": "f7e2af2df0600cd9de68e29e3c3b6e3d8b1dab76e786f46158d2e7ec77d14961",
+          "state": "committed",
+          "revision": "6c593bc668ecb1bc8a13920df24c94820d778b70"
         }
       ],
-      "subtitleSha256": "397b7162bccbf17a4c044ef9e51147434e6ab3e8ebf0b2754f4a0ad47e68d96d"
+      "subtitleSha256": "f7e2af2df0600cd9de68e29e3c3b6e3d8b1dab76e786f46158d2e7ec77d14961"
     },
     {
       "id": "s105",

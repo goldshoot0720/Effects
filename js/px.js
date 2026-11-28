@@ -10,7 +10,7 @@
 
 /* ------------------------------ utils ------------------------------ */
 const CAT = window.MV_SONGS || [];
-const VERSION = '2.7.2';
+const VERSION = '2.7.3';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const $ = s => document.querySelector(s);
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

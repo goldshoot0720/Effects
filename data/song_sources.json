@@ -416,6 +416,12 @@
     "cast": "鋒兄 · 塗哥",
     "theme": "money",
     "tagline": "当たるのは日常 まぐれじゃない",
+    "visualSections": [
+      {"kind": "verse", "start": 11.60, "end": 35.20},
+      {"kind": "chorus", "start": 35.90, "end": 56.20},
+      {"kind": "verse", "start": 66.28, "end": 88.90},
+      {"kind": "chorus", "start": 89.62, "end": 111.80}
+    ],
     "sourceStem": "統一發票頭獎得主鋒兄威力彩頭獎得主塗哥(日文歌詞)",
     "sourceRef": ""
   },
