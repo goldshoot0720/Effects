@@ -190,6 +190,17 @@ function star({ R }, x, y, color) {
   R(x - 1, y - 1, 3, 3, color);
 }
 
+// Prop symbols are drawn on the pixel grid. Text goes through the lyric
+// punctuation filter, which would leave the mystery balls completely blank.
+function question({ R }, x, y, ink, unit = 1) {
+  R(x + unit, y, 3 * unit, unit, ink);
+  R(x, y + unit, unit, 2 * unit, ink);
+  R(x + 4 * unit, y + unit, unit, 2 * unit, ink);
+  R(x + 3 * unit, y + 3 * unit, unit, unit, ink);
+  R(x + 2 * unit, y + 4 * unit, unit, unit, ink);
+  R(x + 2 * unit, y + 6 * unit, unit, unit, ink);
+}
+
 function book({ R, S }, x, y, w, h, ink = blue) {
   S([[x - 3, y + 3], [x + w / 2, y + 6], [x + w + 3, y + 3], [x + w + 5, y + h + 1],
     [x + w / 2, y + h + 5], [x - 5, y + h + 1]], ink);
@@ -459,18 +470,27 @@ const art = {
     star(B, 79, 16, yellow);
   },
   lottery(B, g) {
-    const cap = g.shot.caption || '';
-    // 威力彩第一區只到 38；大樂透可以到 49。539 才用 39。
-    const nums = cap.includes('大樂透') ? ['05', '12', '18', '23', '49']
-      : cap.includes('539') || cap.includes('明天也買') ? ['02', '09', '17', '26', '35']
-      : ['05', '12', '18', '23', '31'];
-    B.O(8, 22, 84, 32, '#55446c');
-    for (let i = 0; i < nums.length; i++) {
-      const x = 13 + i * 15, y = 27 + Math.round(Math.sin(g.t * 5 + i) * (1 - Math.min(1, g.shotP * 5)) * 6);
-      B.O(x, y, 13, 18, [pink, yellow, green, purple, cyan][i]);
-      B.T('??', x + 6.5, y + 5, 6.5);
+    B.O(5, 16, 90, 38, '#a96153');
+    B.O(5, 14, 90, 37, yellow);
+    B.O(7, 16, 86, 33, '#6a486c');
+    B.O(8, 19, 84, 27, '#29203e');
+    for (let i = 0; i < 15; i++) {
+      const lit = (Math.floor(g.beatN * 2) + i) % 3 === 0;
+      B.R(14 + i * 5, 16, 2, 2, lit ? page : '#c78263');
+      B.R(14 + i * 5, 47, 2, 2, lit ? '#c78263' : page);
     }
-    B.R(12, 50, 76, 2, yellow);
+    const lift = Math.max(0, 1 - g.shotP * 5) * 4;
+    [pink, yellow, green, purple, cyan].forEach((color, i) => {
+      const x = 10 + i * 16, y = 25 + Math.round(Math.sin(g.t * 5 + i) * lift);
+      B.O(x, y + 2, 15, 15, ['#a83e63', '#be6b37', '#228679', '#634aae', '#367594'][i]);
+      B.O(x, y, 15, 15, color);
+      B.R(x + 4, y + 1, 4, 1, page);
+      B.R(x + 2, y + 2, 2, 1, page);
+      question(B, x + 2, y + 4, black);
+      question(B, x + 8, y + 4, black);
+    });
+    star(B, 10, 12, page);
+    star(B, 89, 52, yellow);
   },
   tv(B) {
     television(B, 13, 10, 74, 46, (x, y, w, h) => {
@@ -516,7 +536,7 @@ const art = {
   split(B) {
     B.O(10, 15, 35, 35, blue); B.O(55, 15, 35, 35, red);
     B.T('鋒', 27, 23, 17, page); B.T('鋒', 73, 23, 17, page);
-    B.T('?', 50, 40, 19, yellow);
+    question(B, 45, 40, yellow, 2);
   },
   drink(B) {
     [22, 53].forEach((x, i) => {
@@ -688,15 +708,16 @@ const wall = {
   broadcast: '#352a37', wedding: '#43253b', study: '#25283a', banquet: '#1f3434'
 };
 
-function castRow(g, F, cast, left, width, floor, height, move, labels, crop) {
+function castRow(g, F, cast, left, width, floor, height, move, labels) {
   if (!cast.length) return;
   const gap = width / cast.length;
-  const h = Math.min(height / (crop ? .78 : 1), gap * (move === 'lie' ? .85 : 1.7));
-  const labelSize = Math.max(7, Math.min(12, gap * .2));
+  const h = Math.min(height, gap * (move === 'lie' ? .85 : 1.7));
+  const labelSize = Math.max(7, Math.min(10, gap * .2, height * .18));
   for (const [i, id] of cast.entries()) {
     const who = window.MV_STORY.__who(id);
     const x = left + gap * (i + .5);
-    F.figure({ ...who, x, y: floor, h, crop: crop ? h * .22 : 0, t: g.t, ph: i * .7, di: i,
+    F.figure({ ...who, x, y: move === 'lie' ? floor - h * .08 : floor,
+      h, t: g.t, ph: i * .7, di: i,
       sing: g.F.level, dance: move, pose: move === 'lie' ? 'lie' : undefined,
       awake: g.shot.prop === 'auction' || (g.shot.prop === 'fur' && g.beatN % 4 < 2),
       shadowBack: '#1b1928' });
@@ -716,7 +737,7 @@ function draw(g, F, box, sheet) {
 
   const cast = sheet ? sheet.map(who => who.id) : shot.cast;
   const stacked = port;
-  const twoRows = port && cast.length >= 4;
+  const twoRows = port && H > 110 && cast.length >= 4;
   const split = Math.ceil(cast.length / 2);
   const rows = !twoRows ? [cast] : !sheet && shot.world === 'banquet'
     ? [cast.filter(id => id !== 'feng' && id !== 'tu'), pair]
@@ -725,9 +746,12 @@ function draw(g, F, box, sheet) {
   const artWidth = W * (stacked || !cast.length ? .88 : artShare);
   const artHeight = H * (!cast.length ? .88 : twoRows ? .31 : stacked ? .45 : .87);
   const caption = shot.caption;
-  const artSize = Math.min(artWidth / 100, artHeight / (caption ? 82 : 65));
+  const titleSize = caption ? F.fitText(caption, Math.max(8, Math.min(stacked ? 15 : 18, H * .085)),
+    Math.max(24, artWidth - 10), 900) : 0;
+  const artSize = Math.min(artWidth / 100, Math.max(8, artHeight - titleSize) / 65);
   const artX = box.x + W * (stacked || !cast.length ? .5 : artShare / 2) - artSize * 50;
-  const artY = box.y + (stacked && cast.length ? H * .035 : (H - artHeight) * .46);
+  const artY = box.y + (stacked && cast.length ? H * .02 : (H - artSize * 65 - titleSize) * .46);
+  const titleY = artY + artSize * 65;
   if (!sheet) {
     const B = brush(F, artX, artY, artSize);
     B.O(2, 4, 96, 59, '#211e30');
@@ -735,26 +759,24 @@ function draw(g, F, box, sheet) {
     B.R(8, 59, 84, 1, '#786382');
     art[shot.prop](B, g);
     if (caption) {
-      const size = F.fitText(caption, Math.max(9, Math.min(22, H * .105)), Math.max(24, artWidth - 5), 900);
-      const cy = artY + artSize * 65;
-      const labelWidth = Math.min(artWidth, F.measure(caption, size, 900) + 13);
-      F.fill(artX + 50 * artSize - labelWidth / 2, cy - 2, labelWidth, size + 5, '#211e30');
-      F.text(caption, artX + 50 * artSize, cy, size, yellow, 'center', 900);
+      const labelWidth = Math.min(artWidth, F.measure(caption, titleSize, 900) + 13);
+      F.fill(artX + 50 * artSize - labelWidth / 2, titleY - 2, labelWidth, titleSize + 5, '#211e30');
+      F.text(caption, artX + 50 * artSize, titleY, titleSize, yellow, 'center', 900);
     }
   }
 
-  const floor = height - 20;
-  const castTop = sheet ? box.y + H * .1 : artY + artSize * 65 + (caption ? H * .13 : 0);
-  const rowGap = 20;
-  const rowHeight = twoRows ? (floor - castTop - rowGap) / 2.34 : H * (stacked ? .47 : .76);
+  // Leave room for raised arms above each row and for the nameplates below it.
+  const floor = height - 18;
+  const castTop = stacked && !sheet ? titleY + titleSize + 7 : box.y;
+  const rowGap = 18;
+  const rowHeight = Math.max(1, (floor - castTop - (twoRows ? rowGap : 0)) / (rows.length * 1.17));
   const left = box.x + (stacked || sheet ? 0 : W * (artShare + .02));
   const rowWidth = box.x + W - left;
   const labels = [];
   const move = sheet ? 'routine' : shot.move;
-  const crop = twoRows && move !== 'lie';
   for (const [index, row] of rows.entries()) {
     const rowFloor = floor - (rows.length - 1 - index) * (rowHeight * 1.17 + rowGap);
-    castRow(g, F, row, left, rowWidth, rowFloor, rowHeight, move, labels, crop);
+    castRow(g, F, row, left, rowWidth, rowFloor, rowHeight, move, labels);
   }
   for (const args of labels) F.castLabel(...args);
 }

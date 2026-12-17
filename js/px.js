@@ -10,7 +10,7 @@
 
 /* ------------------------------ utils ------------------------------ */
 const CAT = window.MV_SONGS || [];
-const VERSION = '2.7.3';
+const VERSION = '2.9.0';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const $ = s => document.querySelector(s);
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -64,7 +64,9 @@ function chromeCoverTarget() {
 }
 function chromeCover() {
   if (coverDirty) { coverDirty = false; coverTarget = chromeCoverTarget(); }
-  coverNow += (coverTarget - coverNow) * .22;
+  // When controls reappear or the device rotates, clear them immediately.
+  if (coverNow < coverTarget) coverNow = coverTarget;
+  else coverNow += (coverTarget - coverNow) * .22;
   if (Math.abs(coverTarget - coverNow) < .6) coverNow = coverTarget;
   return coverNow;
 }
@@ -115,6 +117,7 @@ function resize() {
     castCtx.imageSmoothingEnabled = false;
   }
   readInsets();
+  lastCaption = null;
   coverDirty = true;
 }
 addEventListener('resize', resize);
@@ -220,13 +223,8 @@ function figure(o) {
   const beat = g.beatN + (o.beatOff || 0);
   const i = o.pose === 'lie' ? Number(!!o.awake) : o.di ?? 0;
   fill(o.x - .21 * o.h, o.y - 1, .42 * o.h, .03 * o.h, o.shadowBack || '#111420');
-  const x = o.x * castScale, y = (o.y + (o.crop || 0)) * castScale, h = o.h * castScale;
+  const x = o.x * castScale, y = o.y * castScale, h = o.h * castScale;
   castCtx.save();
-  if (o.crop) {
-    castCtx.beginPath();
-    castCtx.rect(0, 0, castBuf.width, Math.round(o.y * castScale));
-    castCtx.clip();
-  }
   const drawn = !CEL && window.MV_PUPPET.draw(castCtx, {
     id: o.id, x, y, h, t: o.t, flip: o.flip, move, beat, i, levels: 64, dither: false
   });
@@ -283,52 +281,69 @@ const g = { t: 0, prog: 0, F, shot: null, shotIdx: 0, shotP: 0, lyric: '', trans
 let lastErr = null, SHEET = false;
 const brushes = { fill, polygon, text, measure, fitText, figure, portrait, castLabel };
 
-function subtitle(line, maxWidth, target) {
-  const minSize = Math.max(Math.min(9, target), Math.round(target * .68));
-  const hasSpaces = /\s/.test(line);
-  const units = hasSpaces ? line.match(/\S+\s*/gu) : [...line];
-  const width = measure(line, target, 900);
-  if (width <= maxWidth) return { rows: [line], size: target };
-  if (!hasSpaces) {
-    const oneLine = Math.floor(target * maxWidth / width);
-    if (oneLine >= minSize - 1) return { rows: [line], size: fitText(line, oneLine, maxWidth, 900) };
-  }
-  const rows = [];
-  let row = '';
-  for (const unit of units) {
-    if (row && measure(row + unit, minSize, 900) > maxWidth) {
-      rows.push(row.trim());
-      row = '';
+// The band stays the same height through line changes and rests. Only fit
+// text when the cue or the pixel grid changes, never on every animation frame.
+let lastCaption;
+function wrapLyric(line, width, size) {
+  const full = measure(line, size, 900);
+  if (full <= width) return [line];
+
+  // Keep words together and allow a long run of CJK to break between glyphs.
+  const units = (line.match(/\S+\s*/gu) || []).flatMap(word =>
+    measure(word.trimEnd(), size, 900) <= width ? [word] : [...word]);
+  function wrap(limit) {
+    const rows = [];
+    let row = '';
+    for (const unit of units) {
+      if (row && measure((row + unit).trimEnd(), size, 900) > limit) {
+        rows.push(row.trimEnd());
+        row = '';
+      }
+      row += unit;
     }
-    row += unit;
+    if (row) rows.push(row.trimEnd());
+    return rows;
   }
-  if (row) rows.push(row.trim());
-  return { rows, size: Math.min(...rows.map(r => fitText(r, target, maxWidth, 900))) };
+  // Find the shortest measure that still fits the same number of rows.
+  // The last word of a long English line shouldn't sit alone in the centre.
+  let rows = wrap(width);
+  let lo = full / rows.length, hi = width;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) / 2;
+    const next = wrap(mid);
+    if (next.length > rows.length) lo = mid;
+    else { rows = next; hi = mid; }
+  }
+  return rows;
+}
+
+function fitCaption(width, height) {
+  const { lyric, translation } = g;
+  if (lastCaption && lastCaption.lyric === lyric && lastCaption.translation === translation &&
+      lastCaption.width === width && lastCaption.height === height) return lastCaption;
+  const target = Math.round(clamp(Math.min(width * .064, BH * (translation ? .066 : .078)), 8, 22));
+  for (let size = target; size >= 6; size--) {
+    const small = Math.round(size * .87);
+    const rows = wrapLyric(lyric, width, size);
+    const below = translation ? wrapLyric(translation, width, small) : [];
+    const content = rows.length * (size + 2) + below.length * (small + 2);
+    if (content + 5 <= height || size === 6) {
+      lastCaption = { lyric, translation, width, height, rows, below, size, small, content };
+      return lastCaption;
+    }
+  }
 }
 
 function paint() {
   castCtx.clearRect(0, 0, castBuf.width, castBuf.height);
   const width = Math.max(24, BW - INSET.l - INSET.r - 16);
   const top = INSET.t + 7;
-  const reserve = Math.max(BH * .07, chromeCover() + 4);
+  const reserve = Math.max(BH * .05, chromeCover() + 4);
   const bandY = Math.round(BH - reserve);
-  // Reserve enough room for the current subtitle before composing the shot.
-  const size = Math.max(10, Math.min(22, Math.round(BH * .085)));
-  const sub = g.lyric && !SHEET ? subtitle(g.lyric, width, size) : null;
-  let primary = sub, translated = null;
-  let bandHeight = sub ? sub.rows.length * (sub.size + 3) + 9 : 4;
-  if (sub && g.translation) {
-    for (let target = sub.size; target >= Math.min(sub.size, 9); target--) {
-      primary = subtitle(g.lyric, width, target);
-      translated = subtitle(g.translation, width, Math.max(6, Math.round(primary.size * .88)));
-      const required = 7 + primary.rows.length * (primary.size + 2) + translated.rows.length * (translated.size + 2);
-      if (required <= bandHeight || target === Math.min(sub.size, 9)) {
-        bandHeight = Math.max(bandHeight, required);
-        break;
-      }
-    }
-  }
-  const subTop = bandY - bandHeight;
+  const bilingual = SONG.lang === 'en' || SONG.lang === 'ja';
+  const bandHeight = SHEET ? 4 : Math.round(BH * (bilingual ? (port ? .17 : .205) : (port ? .1 : .13)));
+  const sub = g.lyric && !SHEET ? fitCaption(width, bandHeight) : null;
+  const subTop = bandY - Math.max(bandHeight, sub ? sub.content + 5 : 0);
   const area = { x: INSET.l + 8, y: top, w: width, h: Math.max(32, subTop - top) };
   castCtx.save();
   castCtx.beginPath();
@@ -339,23 +354,25 @@ function paint() {
   } finally {
     castCtx.restore();
   }
-  if (sub) {
-    fill(0, subTop, BW, bandY - subTop, '#121120');
-    fill(0, subTop, BW, 1, '#b1877b');
-    // Both rows enter together on the audio cue, including after a seek.
-    castCtx.save();
-    castCtx.globalAlpha = .65 + .35 * clamp((g.t - g.lyricStart) / .16, 0, 1);
-    const pStep = primary.size + 2;
-    for (const [i, row] of primary.rows.entries())
-      text(row, area.x + width / 2, subTop + 5 + i * pStep, primary.size, '#fff4e2', 'center', 900);
-    if (translated) {
-      const zStep = translated.size + 2;
-      const y0 = subTop + 6 + primary.rows.length * pStep;
-      for (const [i, row] of translated.rows.entries())
-        text(row, area.x + width / 2, y0 + i * zStep, translated.size, '#fff4e2', 'center', 900);
-    }
-    castCtx.restore();
+  if (SHEET) return;
+  fill(0, subTop, BW, BH - subTop, '#121120');
+  fill(0, subTop, BW, 1, '#6e556b');
+  if (!sub) return;
+
+  // Both languages use the same audio cue, including after a seek.
+  const cx = area.x + width / 2;
+  let y = Math.round((subTop + bandY - sub.content) / 2) + 1;
+  castCtx.save();
+  castCtx.globalAlpha = .8 + .2 * clamp((g.t - g.lyricStart) / .1, 0, 1);
+  for (const row of sub.rows) {
+    text(row, cx, y, sub.size, '#fff8ee', 'center', 900);
+    y += sub.size + 2;
   }
+  for (const row of sub.below) {
+    text(row, cx, y, sub.small, '#ffdb94', 'center', 900);
+    y += sub.small + 2;
+  }
+  castCtx.restore();
 }
 
 function frameLoop() {
@@ -441,8 +458,14 @@ function loadSong(i, autoplay) {
   if (!CAT.length) return;
   songIdx = ((i % CAT.length) + CAT.length) % CAT.length;
   const meta = CAT[songIdx];
-  [...document.querySelectorAll('.card')].forEach((c, k) => c.classList.toggle('cur', k === songIdx));
-  ensureData(meta.id, d => applySong(d, autoplay));
+  for (const card of document.querySelectorAll('.card')) {
+    const current = card.dataset.song === meta.id;
+    card.classList.toggle('cur', current);
+    card.setAttribute('aria-current', String(current));
+  }
+  ensureData(meta.id, d => {
+    if (CAT[songIdx] === meta) applySong(d, autoplay);
+  });
 }
 function play() {
   const p = audio.play();
@@ -458,17 +481,32 @@ audio.addEventListener('ended', () => loadSong(songIdx + 1, true));
 
 /* song picker */
 function buildCards() {
-  if ($('#songCount')) $('#songCount').textContent = CAT.length;
+  const groups = new Map();
+  const languages = { zh: '中文', en: '英文', ja: '日文', yue: '粵語' };
   const grid = $('#grid');
-  grid.innerHTML = '';
   CAT.forEach((s, i) => {
+    const key = s.baseId || s.id;
+    if (!groups.has(key)) {
+      const record = document.createElement('article');
+      record.className = 'record';
+      record.innerHTML = '<div class="sleeve" aria-hidden="true"></div>' +
+        '<div class="record-info"><p><b></b><span></span></p><h2></h2><div class="versions"></div></div>';
+      const tile = s.pv - 1;
+      record.querySelector('.sleeve').style.backgroundPosition =
+        (tile % 3) * 50 + '% ' + Math.floor(tile / 3) * 50 + '%';
+      record.querySelector('b').textContent = 'PV ' + String(s.pv).padStart(2, '0');
+      record.querySelector('p span').textContent = window.MV_STORY.__text(s.cast);
+      record.querySelector('h2').textContent = window.MV_STORY.__text(s.title);
+      grid.appendChild(record);
+      groups.set(key, record.querySelector('.versions'));
+    }
     const d = document.createElement('button');
+    d.type = 'button';
     d.className = 'card';
-    d.innerHTML = '<span class="n"></span>' +
-                  '<span class="t"></span><span class="c"></span>';
-    d.querySelector('.n').textContent = 'PV ' + String(s.pv || i + 1).padStart(2, '0') + ' ' + ({zh:'中文',en:'英文',ja:'日文',yue:'粵文'}[s.lang] || '中文');
-    d.querySelector('.t').textContent = window.MV_STORY.__text(s.title);
-    d.querySelector('.c').textContent = window.MV_STORY.__text(s.cast) + '　' + fmt(s.dur);
+    d.dataset.song = s.id;
+    d.textContent = languages[s.lang];
+    d.setAttribute('aria-label', '播放 ' + window.MV_STORY.__text(s.title) + ' ' + languages[s.lang] + '版 ' + fmt(s.dur));
+    d.appendChild(document.createElement('small')).textContent = fmt(s.dur);
     d.onclick = () => {
       hideList();
       const ready = window.MV_SONG_DATA && window.MV_SONG_DATA[s.id];
@@ -479,12 +517,25 @@ function buildCards() {
       }
       loadSong(i, true);
     };
-    grid.appendChild(d);
+    groups.get(key).appendChild(d);
   });
+  $('#trackCount').textContent = groups.size;
+  $('#songCount').textContent = CAT.length;
 }
 function listOpen() { return !$('#start').classList.contains('gone'); }
-function showList() { $('#start').classList.remove('gone'); armChrome(); }
-function hideList() { $('#start').classList.add('gone'); armChrome(); }
+function showList() {
+  $('#bottom').inert = true;
+  $('#start').inert = false;
+  $('#start').classList.remove('gone');
+  $('.card.cur')?.focus();
+  armChrome();
+}
+function hideList() {
+  $('#bottom').inert = false;
+  $('#start').inert = true;
+  $('#start').classList.add('gone');
+  armChrome();
+}
 
 /* Phones hide the transport while a song is playing so the subtitles
    stay readable. A tap on the picture brings it back. */
@@ -572,6 +623,7 @@ addEventListener('keydown', e => {
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   const k = e.code === 'Space' ? ' ' : (e.key || '').toLowerCase();
+  if (k === ' ' && tag === 'BUTTON') return;
   if (k === ' ') { e.preventDefault(); if (listOpen()) { hideList(); play(); } else toggle(); }
   else if (k === 'arrowleft') { e.preventDefault(); seek(clock - 10); }
   else if (k === 'arrowright') { e.preventDefault(); seek(clock + 10); }
