@@ -55,6 +55,10 @@ async function test(page) {
     assert.equal(Boolean(lyric), singing);
     assert.equal(Boolean(translation), singing);
   }
+  await page.locator('#bList').click();
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.song), 's104');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#bottom').inert);
 
   for (const [width, height] of [[320, 568], [390, 844], [568, 320], [844, 390], [1024, 768], [1280, 720]]) {
     await page.setViewportSize({width, height});

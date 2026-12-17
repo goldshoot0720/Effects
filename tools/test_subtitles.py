@@ -1,10 +1,27 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from build_songs import parse_srt
+from build_songs import SOURCES, add_lyric_translations, parse_srt
 
 
 class SubtitleTimingTests(unittest.TestCase):
+    def test_player_cues_match_subtitle_files(self):
+        """Both players read the JS bundle, even when the SRT has been edited."""
+        data = Path(__file__).resolve().parents[1] / 'data'
+        for meta in SOURCES:
+            sid = meta['id']
+            with self.subTest(song=sid):
+                script = (data / 'song' / f'{sid}.js').read_text(encoding='utf-8')
+                bundle = json.loads(script.split(']=', 1)[1].strip().rstrip(';'))
+                lines, _ = parse_srt(data / 'lyrics' / f'{sid}.srt', bundle['analysis']['duration'],
+                                     meta['lang'], meta.get('visualSections'))
+                add_lyric_translations(lines, meta)
+                self.assertEqual(len(lines), len(bundle['lines']))
+                for i, (cue, actual) in enumerate(zip(lines, bundle['lines']), 1):
+                    for key in ('t', 'd', 'text', 'translation'):
+                        self.assertEqual(cue.get(key), actual.get(key), f'{sid} cue {i} {key}')
+
     def parse(self, source, duration=60, lang=None):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / 'lyrics.srt'

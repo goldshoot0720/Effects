@@ -75,8 +75,8 @@
     background:linear-gradient(90deg,#6867bd0a 1px,transparent 1px) center/28px 28px,
       linear-gradient(#6867bd0a 1px,transparent 1px) center/28px 28px,
       radial-gradient(ellipse at 42% -10%,#28234b,transparent 75%),#0c0b1c;
-    transition:opacity .25s,visibility .25s}
-  #start.gone{opacity:0;visibility:hidden;pointer-events:none}
+    transition:opacity .25s}
+  #start.gone{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .25s,visibility 0s .25s}
   #start .in{max-width:1240px;margin:auto;
     padding:calc(20px + var(--sat)) calc(clamp(12px,3vw,36px) + var(--sar))
       calc(30px + var(--sab)) calc(clamp(12px,3vw,36px) + var(--sal))}
