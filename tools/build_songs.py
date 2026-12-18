@@ -181,14 +181,21 @@ def parse_srt(path, duration, lang=None, visual_sections=None):
     if not lines:
         raise ValueError('Empty subtitles in ' + path)
     if visual_sections:
+        # The template maps the repeated lines to their original shots. Adjust
+        # only the playback boundaries, never the template used for matching.
+        sections = [dict(section) for section in visual_sections]
         for line in lines:
             for index, section in enumerate(visual_sections):
                 if section['start'] <= line['t'] < section['end']:
                     line.update(sec=index, kind=section['kind'])
+                    end = round(line['t'] + line['d'], 3)
+                    sections[index]['end'] = max(sections[index]['end'], end)
                     break
             else:
                 raise ValueError(f"No visual section for subtitle at {line['t']} in {path}")
-        return lines, visual_sections
+        for previous, section in zip(sections, sections[1:]):
+            section['start'] = max(section['start'], previous['end'])
+        return lines, sections
     return structure_lines(lines, duration)
 
 
@@ -238,8 +245,9 @@ def structure_lines(lines, duration):
         start = lines[g[0]]['t']
         last = lines[g[-1]]['t']
         nxt = lines[groups[gi + 1][0]]['t'] if gi + 1 < len(groups) else duration
-        end = min(last + 6.0, nxt - 0.4, duration)
-        sections.append({'kind': kind, 'start': round(start, 2), 'end': round(max(end, last + 1.2), 2)})
+        # Hold the shot through the last sung note, even for long SRT cues.
+        end = max(min(last + 6.0, nxt - 0.4), last + 1.2, last + lines[g[-1]].get('d', 0))
+        sections.append({'kind': kind, 'start': start, 'end': round(min(end, nxt, duration), 3)})
         for i in g:
             lines[i]['sec'] = gi
             lines[i]['kind'] = kind

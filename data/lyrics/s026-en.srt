@@ -1,9 +1,9 @@
 1
-00:00:14,040 --> 00:00:16,340
+00:00:14,040 --> 00:00:16,175
 (Meow!) Hey humans, listen up!
 
 2
-00:00:16,480 --> 00:00:17,920
+00:00:16,175 --> 00:00:17,920
 Bow your heads and show respect!
 
 3
@@ -15,11 +15,11 @@ Keep your eyes on me right now!
 Your royal cat is stepping out!
 
 5
-00:00:21,760 --> 00:00:23,320
+00:00:21,760 --> 00:00:23,410
 This ain't just ordinary fur
 
 6
-00:00:23,500 --> 00:00:25,060
+00:00:23,410 --> 00:00:25,060
 It's a gift from your feline ruler
 
 7
@@ -31,11 +31,11 @@ Lying around with a lazy yawn
 Dropping little treasures all day long
 
 9
-00:00:28,760 --> 00:00:31,220
+00:00:28,760 --> 00:00:31,100
 Roll around, it's everywhere
 
 10
-00:00:31,220 --> 00:00:35,300
+00:00:31,100 --> 00:00:35,300
 Take two steps, more floating hair
 
 11
@@ -43,11 +43,11 @@ Take two steps, more floating hair
 Doing nothing, still supreme
 
 12
-00:00:38,700 --> 00:00:41,980
+00:00:38,700 --> 00:00:42,650
 You're counting pennies, I'm living the dream
 
 13
-00:00:42,620 --> 00:00:45,900
+00:00:42,930 --> 00:00:45,900
 Bubu's royal shedding fur (Hey!)
 
 14
@@ -83,11 +83,11 @@ Whether you get some depends on my day
 Official label, genuine cat
 
 22
-00:01:16,520 --> 00:01:18,300
+00:01:16,520 --> 00:01:18,465
 No cheap imitation can copy that
 
 23
-00:01:18,300 --> 00:01:20,180
+00:01:18,465 --> 00:01:20,180
 Every strand says "Leave me alone"
 
 24
@@ -111,7 +111,7 @@ I flick my tail and say bye-bye
 One more chance to please me, don't ask why
 
 29
-00:01:29,120 --> 00:01:32,620
+00:01:29,120 --> 00:01:32,900
 Bubu's royal shedding fur (Meow meow!)
 
 30
@@ -143,11 +143,11 @@ Drop your cash and walk away
 Whether you get some depends on my day
 
 37
-00:01:57,840 --> 00:02:01,260
+00:01:57,840 --> 00:02:01,145
 Today I shed across your bed
 
 38
-00:02:01,260 --> 00:02:04,740
+00:02:01,145 --> 00:02:04,740
 Tomorrow I might take it back instead
 
 39
@@ -167,15 +167,15 @@ Bubu's royal shedding fur
 Getting some means you've earned my favor
 
 43
-00:02:19,700 --> 00:02:23,180
+00:02:19,700 --> 00:02:23,050
 This ain't shopping, it's a holy honor
 
 44
-00:02:23,180 --> 00:02:26,820
+00:02:23,050 --> 00:02:26,820
 Bow down lower, don't make a sound
 
 45
-00:02:26,820 --> 00:02:30,060
+00:02:26,820 --> 00:02:30,340
 Bubu's royal shedding fur (Meow~)
 
 46
@@ -187,5 +187,5 @@ That's my final royal word
 Drop your cash and walk away
 
 48
-00:02:36,360 --> 00:02:41,500
+00:02:36,360 --> 00:02:44,680
 Line up and worship me all day (Meow meow!)

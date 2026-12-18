@@ -7,19 +7,19 @@ Taipei's got Brother Feng, let's go, don't run away!
 From top exam ace to mayor, what a crazy play! (Wow!)
 
 3
-00:00:11,280 --> 00:00:15,660
+00:00:11,280 --> 00:00:15,795
 Brother Tu, sing it loud, don't hide your shining glow!
 
 4
-00:00:15,660 --> 00:00:20,260
+00:00:15,795 --> 00:00:20,530
 Cameras flashing everywhere, it's an S-tier anime show!
 
 5
-00:00:20,260 --> 00:00:23,160
+00:00:20,530 --> 00:00:23,535
 (Thirty-seven!) I topped the national exam! (Yeah!)
 
 6
-00:00:23,160 --> 00:00:25,780
+00:00:23,535 --> 00:00:25,780
 Information tech champion, now you know just who I am!
 
 7
@@ -59,11 +59,11 @@ From exam king to city hall, debugging fate all day!
 Brother Tu, turn up the volume, make the whole crowd shout!
 
 16
-00:00:57,020 --> 00:01:02,900
+00:00:57,020 --> 00:01:03,990
 Acting mayor's just a chapter, the city's dreaming loud!
 
 17
-00:01:04,720 --> 00:01:09,440
+00:01:05,030 --> 00:01:09,440
 (Twenty-forty!) Neon nights, the city hall's alive!
 
 18
@@ -71,11 +71,11 @@ Acting mayor's just a chapter, the city's dreaming loud!
 Campaign slogans like an ACG opening come to life!
 
 19
-00:01:11,880 --> 00:01:14,460
+00:01:11,880 --> 00:01:14,695
 Don't say impossible, Brother Feng's evolution!
 
 20
-00:01:14,460 --> 00:01:17,480
+00:01:14,695 --> 00:01:17,480
 (AI!) Smart government, open-data revolution!
 
 21
@@ -111,5 +111,5 @@ Even the elite agree, this transformation's right!
 Yes, yes, evolution!
 
 29
-00:01:46,880 --> 00:01:51,100
+00:01:46,880 --> 00:01:51,380
 No — this is Brother Feng's Evolution Show! 🔥

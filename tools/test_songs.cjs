@@ -30,6 +30,8 @@ for (const meta of songs) {
   const provenance = imported.songs.find(s => s.id === meta.id);
   assert.equal(sha(read(meta.audio)), provenance.sources[0].sha256, meta.id + ' audio changed');
   assert.equal(sha(read(`data/lyrics/${meta.id}.srt`)), provenance.subtitleSha256);
+  const sourceSrt = provenance.sources.find(file => file.path.endsWith('.srt'));
+  if (sourceSrt) assert.equal(provenance.importedSubtitleSha256 ?? provenance.subtitleSha256, sourceSrt.sha256);
   assert.equal(data.analysis.duration, meta.dur);
   assert.equal(data.lines.length, meta.lines);
   assert.equal(data.tagline, meta.tagline);
@@ -38,6 +40,9 @@ for (const meta of songs) {
   assert.equal(Buffer.from(data.analysis.bands, 'base64').length, data.analysis.frames * data.analysis.bandCount);
   for (const [i, line] of data.lines.entries()) {
     assert(line.text && line.t >= 0 && line.d > 0 && line.t + line.d <= meta.dur + .1, meta.id + ' cue bounds');
+    const section = data.sections[line.sec];
+    assert(section.start <= line.t && line.t + line.d <= section.end + 1e-6,
+      `${meta.id} cue ${i + 1} extends outside its visual section`);
     if (i) assert(line.t >= data.lines[i-1].t + data.lines[i-1].d - .002, meta.id + ' overlapping cues');
     if (meta.lang === 'en' || meta.lang === 'ja') {
       assert(/\p{Script=Han}/u.test(line.translation || ''), meta.id + ' missing Chinese at cue ' + i);
@@ -68,6 +73,13 @@ for (const meta of songs) {
   const file = `PV${String(meta.pv).padStart(2,'0')}${meta.lang === 'zh' ? '' : '_' + meta.lang.toUpperCase()}`;
   assert(!seenFiles.has(file)); seenFiles.add(file);
 }
+const chineseJackpot = context.window.MV_SONG_DATA.s102;
+const chineseAt = t => story.__lyricCue(chineseJackpot.lines, t, chineseJackpot.analysis.duration, 'zh').line;
+assert.equal(chineseAt(11), null);
+assert.match(chineseAt(17.5).text, /^生日禮物/);
+assert.equal(chineseAt(61), null);
+assert.equal(chineseAt(110.8).text, '招財喵布布把幸福播撒');
+assert.equal(chineseAt(111.5), null);
 const japaneseJackpot = context.window.MV_SONG_DATA.s104;
 assert.deepEqual(Array.from(japaneseJackpot.sections, section => section.kind), ['verse', 'chorus', 'verse', 'chorus']);
 const lyricAt = time => story.__lyricCue(japaneseJackpot.lines, time, japaneseJackpot.analysis.duration, 'ja');

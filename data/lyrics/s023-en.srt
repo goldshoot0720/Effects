@@ -3,11 +3,11 @@
 One dream starts with Brother Feng
 
 2
-00:00:14,240 --> 00:00:16,180
+00:00:14,240 --> 00:00:16,290
 Brother Tu joins right along
 
 3
-00:00:16,180 --> 00:00:19,040
+00:00:16,290 --> 00:00:19,040
 One small desk, one little pen
 
 4
@@ -15,23 +15,23 @@ One small desk, one little pen
 Draw the future, carry on
 
 5
-00:00:21,720 --> 00:00:23,960
+00:00:21,720 --> 00:00:23,875
 Information lights the night
 
 6
-00:00:23,960 --> 00:00:26,240
+00:00:23,875 --> 00:00:26,055
 Culture makes our living bright
 
 7
-00:00:26,240 --> 00:00:28,580
+00:00:26,055 --> 00:00:28,580
 Power, water, tech unite
 
 8
-00:00:28,580 --> 00:00:31,300
+00:00:28,580 --> 00:00:31,405
 Three big dreams, one road, one ride
 
 9
-00:00:31,300 --> 00:00:35,140
+00:00:31,405 --> 00:00:35,140
 Feng Tu Power, Feng Tu Power, we will fight
 
 10
@@ -47,11 +47,11 @@ Dreams we plant today will bring tomorrow's light
 Feng Tu Power, Feng Tu Power, by your side we rise
 
 13
-00:00:49,820 --> 00:00:52,580
+00:00:49,820 --> 00:00:52,705
 Behind the screen, a heart so warm
 
 14
-00:00:52,580 --> 00:00:54,960
+00:00:52,705 --> 00:00:54,960
 Every word can weather storms
 
 15
@@ -91,11 +91,11 @@ Build a hundred years of pride
 Dreams we plant today will bring tomorrow's light
 
 24
-00:01:19,160 --> 00:01:27,320
+00:01:19,160 --> 00:01:27,480
 Feng Tu Power, Feng Tu Power, by your side we rise
 
 25
-00:01:28,380 --> 00:01:30,980
+00:01:28,080 --> 00:01:30,980
 One is Feng and one is Tu
 
 26
@@ -107,7 +107,7 @@ Names that make a dream come true
 From this town across the land
 
 28
-00:01:36,040 --> 00:01:37,920
+00:01:35,755 --> 00:01:38,370
 Step by step, together stand (Hey!)
 
 29
@@ -119,9 +119,9 @@ Feng Tu Power, Feng Tu Power, we will fight
 Build a hundred years of pride
 
 31
-00:02:04,560 --> 00:02:06,800
+00:02:04,560 --> 00:02:06,285
 Dreams we plant today will bring tomorrow's light
 
 32
-00:02:06,800 --> 00:02:15,060
+00:02:06,285 --> 00:02:15,370
 Feng Tu Power, Feng Tu Power, to the future we will rise

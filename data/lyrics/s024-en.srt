@@ -1,29 +1,29 @@
 1
-00:00:03,100 --> 00:00:08,620
+00:00:03,320 --> 00:00:08,620
 Taipei's better with us all, get hyped, don't run away!
 
 2
-00:00:08,620 --> 00:00:14,420
+00:00:08,620 --> 00:00:15,800
 From plumbing pipes to a rock band stage, this beat is crazy (wow)!
 
 3
-00:00:25,300 --> 00:00:29,460
+00:00:25,510 --> 00:00:29,810
 Taipei's better with us all, get hyped, don't run away!
 
 4
-00:00:29,600 --> 00:00:35,880
+00:00:29,810 --> 00:00:35,880
 From plumbing pipes to a rock band stage, this beat is crazy (wow)!
 
 5
-00:00:36,300 --> 00:00:40,300
+00:00:36,300 --> 00:00:40,400
 Leader, sing it loud and proud, reporters snapping all around!
 
 6
-00:00:40,300 --> 00:00:45,720
+00:00:40,400 --> 00:00:45,805
 Guitars rule, this life is wild, an S-tier anthem breaking ground!
 
 7
-00:00:45,720 --> 00:00:50,840
+00:00:45,805 --> 00:00:50,840
 (Thirty-seven) That year my classmate topped the national exam (yeah)!
 
 8
@@ -35,11 +35,11 @@ Information processing king, his code became a legend, man!
 Across the glowing screens of time, dreams run like algorithms (run)!
 
 10
-00:01:02,400 --> 00:01:08,360
+00:01:02,115 --> 00:01:08,360
 (Fifty-two) Deputy mayor takes the lead, acting mayor on the run (yo)!
 
 11
-00:01:10,680 --> 00:01:12,580
+00:01:10,370 --> 00:01:12,580
 Bandmates sing, our leader's great!
 
 12
@@ -55,15 +55,15 @@ Don't sing? Your chance gets swept away (ha)!
 Evolution runs on signals, not on fate!
 
 15
-00:01:21,000 --> 00:01:25,260
+00:01:21,000 --> 00:01:25,495
 Taipei's better with us all, get hyped, don't run away!
 
 16
-00:01:25,260 --> 00:01:30,700
+00:01:25,495 --> 00:01:30,820
 From plumbing pipes to rock band lights, debug your destiny today!
 
 17
-00:01:30,700 --> 00:01:36,180
+00:01:30,820 --> 00:01:36,180
 Leader's voice is off the charts, the crowd is singing all the way!
 
 18
@@ -75,11 +75,11 @@ Acting mayor's just a phase, the city's dreamed of this great day!
 (Twenty-forty) Neon nights, the National Theater shining bright!
 
 20
-00:01:50,220 --> 00:01:52,960
+00:01:50,220 --> 00:01:53,050
 Screwdrivers spinning like an ACG opening tonight!
 
 21
-00:01:52,960 --> 00:01:55,480
+00:01:53,050 --> 00:01:55,480
 Don't say impossible, we're the evolution!
 
 22
@@ -107,13 +107,13 @@ Taipei's better with us all, party till the morning light!
 From plumbing pipes to rock band stars, the whole town screams tonight!
 
 28
-00:02:24,220 --> 00:02:29,360
+00:02:24,220 --> 00:02:29,230
 Even guitar kings agree, this evolution feels so right!
 
 29
-00:02:29,360 --> 00:02:31,840
+00:02:29,230 --> 00:02:31,840
 Evolution, evolution!
 
 30
-00:02:31,840 --> 00:02:39,340
+00:02:31,840 --> 00:02:39,840
 No! This is the Plumbing Evolution Show! 🔥

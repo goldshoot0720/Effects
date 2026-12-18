@@ -22,6 +22,8 @@
 const W = 1920, H = 1080, TAU = Math.PI * 2;
 const HEAD = 3.4, TAIL = 8.5, CASTT = 3.8;
 const cvs = document.getElementById('pv');
+const captions = document.getElementById('captions');
+const lyric = document.getElementById('lyric'), translation = document.getElementById('translation');
 const qs = new URLSearchParams(location.search);
 const songAlias = id => ({ 's102-en':'s103', 's102-ja':'s104',
   's102-yue':'s105', 's102-jp':'s104', 's102-zh-HK':'s105' })[id] || id;
@@ -102,6 +104,7 @@ const beatN = t => (t - AA.beat0) / BEAT + 64;
    speech bubbles in turn, hook / intro / outro → the galaxy night. A gap
    long enough to breathe becomes a desktop of .pet windows. */
 const KIND = { c: 'CHORUS', v: 'VERSE', h: 'HOOK' };
+const WIPE = .32; // time on each side of a cut
 function buildSegs() {
   SEGS = [];
   let nv = 0, nc = 0, nh = 0;
@@ -115,14 +118,18 @@ function buildSegs() {
     else if (k === 'h') seg = { mode: 'night', sub: nh++ };
     else seg = { mode: 'verse', sub: nv++ % 2 ? 'bubble' : 'film' };
     const prev = SEGS[SEGS.length - 1];
-    seg.t0 = prev ? Math.max(prev.t0 + .8, s.start - .3) : 0;
+    seg.t0 = prev ? Math.max(prev.t0 + .8, SEC[i - 1]?.end || 0, s.start - WIPE) : 0;
     seg.label = 'SEC.' + p2(i + 1) + '  ' + (KIND[k] || 'VERSE');
     seg.who = i;
     SEGS.push(seg);
   });
   const end = SEC.length ? SEC[SEC.length - 1].end + .6 : DUR;
   if (DUR - end > 3) SEGS.push({ t0: end, mode: 'night', label: '', who: SEC.length });
-  CUTS = [HEAD, ...SEGS.slice(1).map(s => HEAD + s.t0), HEAD + DUR, HEAD + DUR + CASTT];
+  // Use a clean cut between adjacent vocals. A full-screen wipe must fit
+  // entirely inside a lyric-free gap, including the intro and outro.
+  const cuts = [...SEGS.map(s => s.t0), DUR, DUR + CASTT];
+  CUTS = cuts.filter(c => !LINES.some(l => l.t < c + WIPE && l.t + l.d > c - WIPE))
+             .map(c => HEAD + c);
 }
 function segAt(t) { let r = SEGS[0]; for (const s of SEGS) if (t >= s.t0) r = s; return r; }
 
@@ -227,9 +234,68 @@ function petals(t, n, cols) {
     ctx.restore();
   }
 }
+// Bake the skyline once per palette. Keep the moving stars above the horizon.
+const horizon = 856;
+function skyline() {
+  glow(W * .48, horizon, 940, PAL.acc, .36);
+  const ink = mix(PAL.sky, '#100f34', .62);
+  const rim = mix(PAL.acc2, '#6e9bff', .55);
+  for (let layer = 0; layer < 3; layer++) {
+    const wall = mix(ink, rim, [.42, .24, .08][layer]);
+    for (let i = 0, x = -12; x < W; i++) {
+      const seed = 1000 * layer + i * 19;
+      const w = 32 + Math.floor(hash(seed) * 56);
+      const h = 42 + (2 - layer) * 62 + Math.floor(hash(seed + 5) * (185 - layer * 32));
+      const top = horizon - h;
+      ctx.fillStyle = wall;
+      ctx.fillRect(x, top, w, h);
+      ctx.fillRect(x + 6, top - 8, w * .45, 9);
+      ctx.fillStyle = rgba(rim, .15);
+      ctx.fillRect(x, top, w * .28, h);
+      ctx.fillStyle = hash(seed + 6) > .4 ? PAL.lamp : rim;
+      for (let j = 6; j < w - 5; j += 10) {
+        for (let k = 10; k < h; k += 13) {
+          const light = hash(seed + j * 13 + k);
+          if (light > .62) {
+            ctx.globalAlpha = light * .75;
+            ctx.fillRect(x + j, top + k, 5, 4);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+      x += w + 2;
+    }
+  }
+  // Taipei 101, with the eight stacked tiers and beacon reflected in the bay.
+  const tx = W * .165;
+  ctx.save(); ctx.translate(tx, horizon);
+  ctx.fillStyle = ink; ctx.fillRect(-47, -130, 94, 130);
+  ctx.fillRect(-17, -470, 34, 95); ctx.fillRect(-3, -525, 6, 60);
+  for (let i = 0; i < 8; i++) {
+    const y = -125 - i * 39;
+    ctx.beginPath(); ctx.moveTo(-34, y); ctx.lineTo(-45, y - 39);
+    ctx.lineTo(45, y - 39); ctx.lineTo(34, y); ctx.closePath();
+    ctx.fillStyle = ink; ctx.fill();
+    ctx.fillStyle = rgba(rim, .3); ctx.fillRect(-30, y - 34, 26, 33);
+    ctx.fillStyle = i % 3 ? rim : PAL.lamp; ctx.fillRect(-44, y - 39, 88, 3);
+    ctx.fillRect(-33, y - 33, 3, 27); ctx.fillRect(30, y - 33, 3, 27);
+    for (let j = 0; j < 5; j++) ctx.fillRect(-23 + 10 * j, y - 25, 5, 4);
+  }
+  glow(0, -525, 48, PAL.warm, .9); sparkle(0, -525, 19, '#fff6b8', 1);
+  ctx.restore();
+  const water = ctx.createLinearGradient(0, horizon, 0, H);
+  water.addColorStop(0, mix(rim, ink, .5)); water.addColorStop(1, ink);
+  ctx.fillStyle = water; ctx.fillRect(0, horizon, W, H - horizon);
+  for (let i = 0; i < 580; i++) {
+    const x = W * hash(i + 17), dy = hash(i + 37) ** 2 * (H - horizon);
+    const glint = Math.abs(x - tx) < 45 + dy * .2 || Math.abs(x - W * .83) < 80;
+    ctx.fillStyle = rgba(glint ? PAL.lamp : rim, (glint ? .65 : .28) * hash(i + 200));
+    ctx.fillRect(x, horizon + dy, (12 + dy * .24) * hash(i + 30), 1.5 + dy * .01);
+  }
+}
 function bgNight(t) {
   ctx.drawImage(bake('night', () => {
-    sky(0, mix(PAL.sky, '#05040f', .3), mix(PAL.bg2, PAL.acc2, .25));
+    sky(0, mix(PAL.sky, '#090724', .58), mix(PAL.bg2, '#9663bd', .56));
     glow(W * .3, H * .4, 700, PAL.acc, .18);
     glow(W * .75, H * .25, 600, PAL.acc2, .2);
     // the moon, a fat crescent with a halo
@@ -240,12 +306,10 @@ function bgNight(t) {
     ctx.beginPath(); ctx.rect(mx - 100, my - 100, 200, 200); ctx.arc(mx + 34, my - 18, 70, 0, TAU, true);
     ctx.fillStyle = mix(PAL.lamp, '#fffbe8', .5); ctx.fill();
     ctx.restore();
-    // a low hill of light the dancers stand on
-    const fl = ctx.createLinearGradient(0, H * .82, 0, H);
-    fl.addColorStop(0, rgba(PAL.bg0, 0)); fl.addColorStop(1, rgba(PAL.bg0, .9));
-    ctx.fillStyle = fl; ctx.fillRect(0, H * .82, W, H * .18);
+    skyline();
   }), 0, 0);
   ctx.save(); ctx.globalAlpha = .9;
+  ctx.beginPath(); ctx.rect(0, 0, W, horizon * .77); ctx.clip();
   ctx.drawImage(STARS, -(t * 6 % W), 0); ctx.drawImage(STARS, W - (t * 6 % W), 0);
   ctx.restore();
   for (let i = 0; i < 26; i++) {
@@ -260,6 +324,11 @@ function bgNight(t) {
     g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.9)');
     ctx.strokeStyle = g; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sx - 260, sy - 115); ctx.lineTo(sx, sy); ctx.stroke();
   }
+  for (let i = 0; i < 42; i++) {
+    const y = horizon + 10 + hash(i + 50) * 188;
+    ctx.fillStyle = rgba(PAL.lamp, .18 + .15 * Math.sin(t * 2 + i));
+    ctx.fillRect(hash(i + 14) * W + 16 * Math.sin(t + i), y, 12 + 36 * hash(i + 71), 3);
+  }
   petals(t, 22, ['#ffffff', mix(PAL.acc2, '#ffffff', .5), mix(PAL.acc, '#ffffff', .55)]);
 }
 function bgPaper(t, seg) {
@@ -268,7 +337,10 @@ function bgPaper(t, seg) {
     ctx.fillStyle = rgba(PAL.acc, .22);
     for (let y = 0; y < 330; y += 22) for (let x = 0; x < 330; x += 22) {
       const r = Math.max(0, 7 - Math.hypot(x, y) / 52);
-      if (r > .4) { ctx.beginPath(); ctx.arc(W - x - 10, y + 10, r, 0, TAU); ctx.arc(x + 10, H - y - 10, r, 0, TAU); ctx.fill(); }
+      if (r > .4) {
+        ctx.beginPath(); ctx.arc(W - x - 10, y + 10, r, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + 10, H - y - 10, r, 0, TAU); ctx.fill();
+      }
     }
   }), 0, 0);
   // huge outlined banner type drifting behind everything
@@ -309,8 +381,47 @@ function bgBurst(t) {
   }
   confetti(t, 60);
 }
+function concertHall() {
+  const neon = mix(PAL.acc2, '#83a7ff', .54);
+  sky(0, '#0a0922', mix(PAL.bg1, '#391d59', .5));
+  glow(W / 2, 660, 860, neon, .32);
+  for (const x of [54, 258, W - 322, W - 118]) {
+    ctx.fillStyle = '#100f25'; ctx.fillRect(x, 0, 64, 874);
+    ctx.strokeStyle = rgba(neon, .5); ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x + 5, 0);
+    for (let i = 1; i <= 14; i++) ctx.lineTo(x + (i % 2 ? 59 : 5), i * 63);
+    ctx.stroke();
+    ctx.fillStyle = rgba(neon, .7); ctx.fillRect(x, 0, 4, 874); ctx.fillRect(x + 60, 0, 4, 874);
+  }
+  for (let i = 0; i < 25; i++) {
+    const x = 48 + i * 76;
+    const col = i % 2 ? PAL.acc : neon;
+    glow(x, 399, 76, col, .5);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, 399, 10, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, 399, 5, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#19162f'; ctx.fillRect(0, 860, W, H - 860);
+  ctx.fillStyle = neon; ctx.fillRect(0, 860, W, 5);
+  ctx.lineWidth = 2.5; ctx.strokeStyle = rgba(neon, .43);
+  ctx.beginPath();
+  for (let i = -12; i <= 12; i++) {
+    ctx.moveTo(W / 2 + i * 85, 864); ctx.lineTo(W / 2 + i * 176, H);
+  }
+  for (let i = 1; i <= 6; i++) {
+    const y = 864 + i * i * 6;
+    ctx.moveTo(0, y); ctx.lineTo(W, y);
+  }
+  ctx.stroke();
+}
 function bgStage(t) {
-  sky(t, mix(PAL.sky, '#000000', .3), mix(PAL.bg1, PAL.sky, .4));
+  ctx.drawImage(bake('concert', concertHall), 0, 0);
+  // LED columns sample the same audio analysis as the dancers.
+  for (let i = 0; i < 48; i++) {
+    const bin = Math.floor(Math.abs(i - 23.5) * NB / 24);
+    const n = Math.round(2 + bandAt(t, bin, bin) * 15);
+    ctx.fillStyle = rgba(i % 3 ? PAL.acc2 : PAL.acc, .42);
+    for (let j = 0; j < n; j++) ctx.fillRect(i * 40 + 4, 828 - 21 * j, 32, 15);
+  }
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
   const cols = [PAL.acc, PAL.acc2, PAL.warm, PAL.acc];
   for (let i = 0; i < 4; i++) {
@@ -324,9 +435,8 @@ function bgStage(t) {
   }
   ctx.restore();
   // stage floor
-  const fl = ctx.createLinearGradient(0, H * .8, 0, H);
-  fl.addColorStop(0, rgba(PAL.bg2, .0)); fl.addColorStop(1, rgba(PAL.bg2, .85));
-  ctx.fillStyle = fl; ctx.fillRect(0, H * .8, W, H * .2);
+  ctx.fillStyle = rgba(PAL.lamp, .36 + F.beat * .54);
+  ctx.fillRect(0, 867, W, 3);
   for (let i = 0; i < 30; i++) sparkle(hash(i + 300) * W, hash(i + 301) * H * .7, 5 + hash(i) * 10, '#ffffff', (.5 + .5 * Math.sin(t * 3 + i)) * .8);
   confetti(t, 30);
 }
@@ -525,7 +635,8 @@ function placeCaption(line, obstacles, floor, film) {
                                                             b.y >= o.bottom || b.y + b.h <= o.top));
 }
 function subtitle(line, t, y, banner, film = false) {
-  const alpha = clamp((t - line.t) / .15, 0, 1);
+  if (!captions.hidden) return;
+  const alpha = .72 + .28 * clamp((t - line.t) / .1, 0, 1);
   const floor = Math.min(y || H * .9, subtitleCeiling);
   if (line.translation) {
     const obstacles = captionObstacles.slice();
@@ -550,8 +661,8 @@ function subtitle(line, t, y, banner, film = false) {
 
 // 殘光: a film strip with one character to a frame
 function filmStrip(x, chars, firstK, total, line, t, dir) {
-  const sw = 250, m = Math.max(3, chars.length), cell = Math.min(205, (H - 70) / m);
-  const fh = cell - 16, fw = sw - 76;
+  const sw = 250, m = Math.max(3, chars.length), cell = Math.min(205, (H - 104) / m);
+  const fh = cell - Math.min(16, cell * .16), fw = sw - 76;
   ctx.save();
   ctx.fillStyle = 'rgba(10,9,16,.93)'; ctx.fillRect(x - sw / 2, 0, sw, H);
   // sprocket holes rolling past
@@ -570,7 +681,7 @@ function filmStrip(x, chars, firstK, total, line, t, dir) {
     ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 2; ctx.strokeRect(fx, fy, fw, fh);
     const ch = chars[k];
     const gi = firstK + k;
-    const p = ch ? clamp((t - line.t - (gi / total) * Math.max(.6, line.d * .8)) / .3, 0, 1) : 0;
+    const p = ch ? clamp((t - line.t - (gi / total) * line.d * .76) / Math.min(.26, line.d * .2), 0, 1) : 0;
     if (p > 0) {
       font(Math.min(fh * .66, 132), 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.save(); ctx.translate(x, cy); ctx.scale(lerp(1.35, 1, easeOut(p)), lerp(1.35, 1, easeOut(p)));
@@ -618,11 +729,11 @@ function speech(line, p, tail, t, k) {
   const bw = Math.max(360, tw + 140), bh = content + 52;
   const bx = W * .72 - bw / 2 + (k % 2 ? 40 : -20), by = H * .3 - bh / 2 + (k % 2 ? 60 : 0);
   const cx = bx + bw / 2, cy = by + bh / 2;
-  const sc = easeElastic(clamp(p * 1.6, 0, 1)) * (1 + Math.sin(t * 6) * .006);
+  const sc = (.94 + .06 * easeBack(clamp(p * 2, 0, 1))) * (1 + Math.sin(t * 6) * .006);
   ctx.save();
   ctx.translate(tail[0], tail[1]); ctx.scale(sc, sc); ctx.translate(-tail[0], -tail[1]);
   ctx.lineJoin = 'round';
-  const oval = rs.length === 1 && [...str].length <= 9;
+  const oval = !line.translation && rs.length === 1 && [...str].length <= 9;
   const body = () => { ctx.beginPath(); if (oval) ctx.ellipse(cx, cy, bw / 2, bh / 2, 0, 0, TAU); else ctx.roundRect(bx, by, bw, bh, 60); };
   // the tail, a curved wedge from inside the bubble out to the face
   const a = Math.atan2(tail[1] - cy, tail[0] - cx), sx = cx + Math.cos(a) * bw * .3, sy = cy + Math.sin(a) * bh * .3;
@@ -640,7 +751,8 @@ function speech(line, p, tail, t, k) {
   ctx.fillStyle = '#ffffff';
   body(); ctx.fill(); wedge(); ctx.fill();
   font(px); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#1d1626';
-  const shown = [...str].slice(0, Math.ceil([...str].length * clamp(p * 2.2, 0, 1))).join('');
+  const reveal = clamp(.25 + p * 2.8, 0, 1);
+  const shown = [...str].slice(0, Math.ceil([...str].length * reveal)).join('');
   let left = [...shown].length;
   const firstY = by + (bh - content) / 2 + px * .55;
   rs.forEach((r, i) => {
@@ -654,7 +766,7 @@ function speech(line, p, tail, t, k) {
     ctx.font = `900 ${Math.round(zhSize)}px ${FONT}`;
     ctx.fillStyle = '#1d1626';
     ctx.textAlign = 'left';
-    const partial = [...line.translation].slice(0, Math.ceil([...line.translation].length * clamp(p * 2.2, 0, 1))).join('');
+    const partial = [...line.translation].slice(0, Math.ceil([...line.translation].length * reveal)).join('');
     ctx.fillText(partial, cx - zhWidth / 2, lastY + px * .55 + lineGap + zhSize * .45);
   }
   ctx.restore();
@@ -674,11 +786,11 @@ function scatter(line, t) {
   const xs = [.07, .15, .23, .77, .85, .93];
   font(66, 700); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   cs.forEach((ch, k) => {
-    const at = line.t + k / cs.length * Math.max(.6, line.d * .85);
+    const at = line.t + k / cs.length * line.d * .76;
     const a = clamp((t - at) / .5, 0, 1);
     if (a <= 0) return;
     const col = k % xs.length, row = Math.floor(k / xs.length);
-    const x = W * xs[(col * 4 + line.idx) % xs.length] + (hash(k + line.idx * 13) - .5) * 30;
+    const x = W * xs[(col + line.idx) % xs.length] + (hash(k + line.idx * 13) - .5) * 30;
     const y = H * (.18 + row * .13 + hash(k * 7 + line.idx) * .1) + (t - at) * 14;
     ctx.save(); ctx.globalAlpha = a * .95;
     ctx.shadowColor = rgba(PAL.lamp, 1); ctx.shadowBlur = 26;
@@ -786,23 +898,27 @@ function hud(t, T, seg, dark) {
   ctx.font = `600 22px ${MONO}`;
   const back = dark ? 'rgba(255,255,255,.55)' : 'rgba(10,6,24,.35)';
   const plate = (x, y, w, h) => { ctx.fillStyle = back; rrect(x, y, w, h, 8); ctx.fill(); };
-  const tlw = Math.max(ctx.measureText(SONG.title + '  ' + SONG.cast).width, ctx.measureText(seg.label).width) + 24;
-  plate(m + 8, m + 10, tlw, 70); plate(W - m - 8 - 250, m + 10, 250, 70);
-  plate(m + 8, H - m - 50, 150, 40); plate(W - m - 8 - 120, H - m - 50, 120, 40);
+  const compact = seg.mode === 'chorus' || seg.sub === 'bubble';
+  const title = compact ? 'PV ' + p2(NO) : SONG.title + '  ' + SONG.cast;
+  const tlw = Math.max(ctx.measureText(title).width, ctx.measureText(seg.label).width) + 24;
+  const margin = seg.sub === 'film' ? 322 : m;
+  const top = seg.mode === 'chorus' ? m + 355 : m;
+  plate(margin + 8, top + 10, tlw, 70); plate(W - margin - 8 - 250, top + 10, 250, 70);
+  plate(margin + 8, H - m - 50, 150, 40); plate(W - margin - 8 - 120, H - m - 50, 120, 40);
   ctx.fillStyle = ink; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-  ctx.fillText(SONG.title + '  ' + SONG.cast, m + 20, m + 18);
-  if (seg.label) ctx.fillText(seg.label, m + 20, m + 50);
+  ctx.fillText(title, margin + 20, top + 18);
+  if (seg.label) ctx.fillText(seg.label, margin + 20, top + 50);
   const f = Math.floor(T * 30 + 1e-6), s = Math.floor(f / 30);
   ctx.textAlign = 'right';
-  ctx.fillText(p2(Math.floor(s / 3600)) + ' ' + p2(Math.floor(s / 60) % 60) + ' ' + p2(s % 60) + ' ' + p2(f % 30), W - m - 20, m + 18);
+  ctx.fillText(p2(Math.floor(s / 3600)) + ' ' + p2(Math.floor(s / 60) % 60) + ' ' + p2(s % 60) + ' ' + p2(f % 30), W - margin - 20, top + 18);
   const bn = (t - AA.beat0) / BEAT, bars = Math.max(1, Math.ceil((DUR - AA.beat0) / BEAT / 4));
-  ctx.fillText('BAR ' + p3(clamp(Math.floor(bn / 4) + 1, 1, bars)) + '  ' + p3(bars), W - m - 20, m + 50);
+  ctx.fillText('BAR ' + p3(clamp(Math.floor(bn / 4) + 1, 1, bars)) + '  ' + p3(bars), W - margin - 20, top + 50);
   ctx.textBaseline = 'bottom'; ctx.textAlign = 'left';
-  ctx.fillText('♩=' + Math.round(AA.bpm), m + 20, H - m - 18);
+  ctx.fillText('♩=' + Math.round(AA.bpm), margin + 20, H - m - 18);
   // four squares, the beat inside the bar
   const q = ((Math.floor(bn) % 4) + 4) % 4;
   for (let i = 0; i < 4; i++) {
-    const x = W - m - 20 - (3 - i) * 22 - 14;
+    const x = W - margin - 20 - (3 - i) * 22 - 14;
     if (i === q && t > 0) ctx.fillRect(x, H - m - 32, 14, 14); else ctx.strokeRect(x, H - m - 32, 14, 14);
   }
   ctx.restore();
@@ -823,10 +939,8 @@ function stinger(seg, t) {
 
 /* ---------------------------- the scenes ---------------------------- */
 function whoOf(seg, k) { return LEAD[(seg.who + (k || 0)) % LEAD.length]; }
-function songFrame(t, T, seg) {
-  const cue = window.MV_STORY.__lyricCue(LINES, t, DUR, SONG.lang);
-  const line = cue.line;
-  captionObstacles = line?.translation && (seg.mode === 'night' || seg.mode === 'desk' || seg.sub === 'film') ? [] : null;
+function songFrame(t, T, seg, line) {
+  captionObstacles = captions.hidden && line?.translation && (seg.mode === 'night' || seg.mode === 'desk' || seg.sub === 'film') ? [] : null;
   const bt = beatN(t), age = t - seg.t0;
   const banner = age < 1.8 && seg.label ? 500 : 0;
   if (seg.mode === 'night') {
@@ -872,8 +986,10 @@ function songFrame(t, T, seg) {
     if (line) {
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, W, H * .40); ctx.clip();
+      // Leave time to read the entire line even in a short, fast English verse.
+      const step = Math.min(.05, line.d * .48 / Math.max(1, [...line.text].length));
       candy(line.text, W / 2, H * (line.translation ? .185 : .20), 132, W * .86, line.t - .05, t, line.idx * 3,
-            { hop: true, maxRows: 2, translation: line.translation, limit: H * .34 });
+            { hop: true, maxRows: 2, step, translation: line.translation, limit: H * .34 });
       ctx.restore();
     }
   } else if (seg.mode === 'desk') {
@@ -951,8 +1067,8 @@ function endCard(T) {
 function slash(T) {
   let best = 1e9, cut = 0;
   for (const c of CUTS) if (Math.abs(T - c) < Math.abs(best)) { best = T - c; cut = c; }
-  if (Math.abs(best) > .32) return;
-  const u = best / .32;            // -1 … 1, the cut at 0
+  if (Math.abs(best) > WIPE) return;
+  const u = best / WIPE;            // -1 … 1, the cut at 0
   const cols = [PAL.acc2, '#ffffff', PAL.acc];
   for (let i = 0; i < 3; i++) {
     const x = lerp(-W * 1.2, W * 1.2, easeInOut((u + 1) / 2)) + (i - 1) * 140 * (1 - Math.abs(u));
@@ -972,13 +1088,21 @@ function post(T) {
   if (F.flash > .05 && T > HEAD && T < HEAD + DUR) { ctx.fillStyle = `rgba(255,255,255,${F.flash * .1})`; ctx.fillRect(0, 0, W, H); }
 }
 
+let displayedLine = null;
 function frame(T, dt) {
   const t = clamp(T - HEAD, 0, DUR);
   const duringSong = T >= HEAD && T <= HEAD + DUR;
+  const line = duringSong ? window.MV_STORY.__lyricCue(LINES, t, DUR, SONG.lang).line : null;
+  if (!captions.hidden && line !== displayedLine) {
+    lyric.lang = SONG.lang === 'zh' ? 'zh-Hant' : SONG.lang;
+    lyric.textContent = line?.text || '';
+    translation.textContent = line?.translation || '';
+    displayedLine = line;
+  }
   meters(t, dt);
   if (T < HEAD) titleCard(T);
   else if (T > HEAD + DUR) endCard(T);
-  else songFrame(t, T, segAt(t));
+  else songFrame(t, T, segAt(t), line);
   slash(T);
   post(T);
 }
@@ -1030,7 +1154,7 @@ function load(id, cb, isCurrent) {
   if (songLoading.has(id)) return;
   songLoading.add(id);
   const s = document.createElement('script');
-  s.src = 'data/song/' + meta.id + '.js?v=2.7.3';
+  s.src = 'data/song/' + meta.id + '.js?v=2.9.1';
   s.onload = () => {
     songLoading.delete(id);
     const list = songWaiters[id] || [];
@@ -1153,16 +1277,21 @@ function player() {
   const start = $('#start');
   const bar = $('#bar');
   const listOpen = () => !start.classList.contains('gone');
+  let launcher, launchIndex;
   function showList() {
     document.title = archiveTitle;
     start.classList.remove('gone');
     start.inert = false;
     bar.inert = true;
-    start.focus({ preventScroll: true });
+    const current = $('.track-versions [aria-current="true"]:not([hidden])');
+    const previous = launchIndex === idx && launcher;
+    (previous || current || $('#languageFilters [aria-pressed="true"]') || start).focus();
     wake();
   }
-  function hideList() {
+  function hideList(index = idx) {
     if (!listOpen()) return;
+    launchIndex = index;
+    launcher = document.activeElement.closest('#grid button, #featurePlay');
     if (SONG) document.title = SONG.title + ' 第一版本 二次元 PV';
     start.classList.add('gone');
     start.inert = true;
@@ -1182,7 +1311,7 @@ function player() {
 
   bar.inert = true;
   const markSong = window.MV_ARCHIVE.mount(CAT, i => {
-    hideList();
+    hideList(i);
     gesturePick(i);
   }, fmt, window.MV_STORY.__text);
   const on = (id, f) => { const e = $(id); if (e) e.onclick = f; };
@@ -1261,8 +1390,23 @@ function player() {
     const bounds = cvs.getBoundingClientRect();
     const scale = Math.min(bounds.width / W, bounds.height / H);
     if (!scale) return;
+    const controls = bar.getBoundingClientRect().top;
+    // On tall phones use the letterbox for readable lyrics. Reserve the same
+    // space during gaps, so neither the frame nor the controls jump on a cue.
+    const room = controls - bounds.top - H * scale;
+    const reserve = parseFloat(getComputedStyle(captions).fontSize) * 7.5;
+    captions.hidden = room < reserve + 20;
+    if (!captions.hidden) {
+      const offset = (room - reserve) / 2;
+      cvs.style.objectPosition = 'center ' + offset + 'px';
+      captions.style.left = bounds.left + 'px';
+      captions.style.width = bounds.width + 'px';
+      captions.style.top = bounds.top + offset + H * scale + 12 + 'px';
+      return;
+    }
+    cvs.style.objectPosition = '';
     const top = bounds.top + (bounds.height - H * scale) / 2;
-    subtitleCeiling = Math.max(H * .52, (bar.getBoundingClientRect().top - top) / scale - 38);
+    subtitleCeiling = Math.max(H * .52, (controls - top) / scale - 38);
   }
   new ResizeObserver(placeSubtitles).observe(bar);
 

@@ -14,12 +14,13 @@ class SubtitleTimingTests(unittest.TestCase):
             with self.subTest(song=sid):
                 script = (data / 'song' / f'{sid}.js').read_text(encoding='utf-8')
                 bundle = json.loads(script.split(']=', 1)[1].strip().rstrip(';'))
-                lines, _ = parse_srt(data / 'lyrics' / f'{sid}.srt', bundle['analysis']['duration'],
-                                     meta['lang'], meta.get('visualSections'))
+                lines, sections = parse_srt(data / 'lyrics' / f'{sid}.srt', bundle['analysis']['duration'],
+                                            meta['lang'], meta.get('visualSections'))
                 add_lyric_translations(lines, meta)
+                self.assertEqual(sections, bundle['sections'])
                 self.assertEqual(len(lines), len(bundle['lines']))
                 for i, (cue, actual) in enumerate(zip(lines, bundle['lines']), 1):
-                    for key in ('t', 'd', 'text', 'translation'):
+                    for key in ('t', 'd', 'text', 'translation', 'kind', 'sec'):
                         self.assertEqual(cue.get(key), actual.get(key), f'{sid} cue {i} {key}')
 
     def parse(self, source, duration=60, lang=None):
@@ -29,7 +30,8 @@ class SubtitleTimingTests(unittest.TestCase):
             return parse_srt(file, duration, lang)
 
     def test_keep_long_cue_and_silence(self):
-        lines, _ = self.parse('1\n00:00:01,025 --> 00:00:13,525\nA long English lyric\n\n2\n00:00:20,000 --> 00:00:22,125\n次の歌詞\n')
+        lines, sections = self.parse('1\n00:00:01,025 --> 00:00:13,525\nA long English lyric\n\n2\n00:00:20,000 --> 00:00:22,125\n次の歌詞\n')
+        self.assertEqual(sections[0]['end'], 13.525)
         self.assertEqual(lines[0]['t'], 1.025)
         self.assertEqual(lines[0]['d'], 12.5)
         self.assertEqual(lines[1]['t'], 20)

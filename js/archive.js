@@ -16,7 +16,6 @@ window.MV_ARCHIVE = (() => {
     { id: 'gpt', name: 'GPT 娘', code: 'GPT', top: '4%', cuts: [699, 1115] }
   ];
   const languages = { zh: '中文', en: '英文', ja: '日文', yue: '粵語' };
-  const covers = ['feng', 'tu', 'bubu', 'feng', 'tu', 'ya', 'feng', 'yu', 'claude'];
   const byId = new Map(cast.map((character, index) => [character.id, { ...character, number: index + 1 }]));
   const $ = id => document.getElementById(id);
   const pad = n => String(n).padStart(2, '0');
@@ -159,13 +158,12 @@ window.MV_ARCHIVE = (() => {
       row.className = 'track';
       row.innerHTML = '<span class="track-number"></span><div class="track-meta"><h3 class="track-title"></h3><p class="track-info"></p></div><div class="track-versions"></div><button type="button" class="track-play"><span aria-hidden="true">▶</span></button>';
       row.querySelector('.track-number').textContent = 'PV ' + pad(number);
-      const character = byId.get(covers[number - 1]);
-      if (character) {
-        const cover = document.createElement('span');
-        cover.className = 'track-cover';
-        cover.appendChild(portrait(character, '', number <= 2 ? 'eager' : 'lazy'));
-        row.insertBefore(cover, row.querySelector('.track-meta'));
-      }
+      const cover = document.createElement('span');
+      cover.className = 'track-cover';
+      cover.setAttribute('aria-hidden', 'true');
+      // One 3 × 3 illustration sheet, in the same order as the PV numbers.
+      cover.style.backgroundPosition = ((number - 1) % 3) * 50 + '% ' + Math.floor((number - 1) / 3) * 50 + '%';
+      row.insertBefore(cover, row.querySelector('.track-meta'));
       row.querySelector('.track-title').textContent = title;
       const info = row.querySelector('.track-info');
       const versionList = row.querySelector('.track-versions');
@@ -183,6 +181,8 @@ window.MV_ARCHIVE = (() => {
         versionList.appendChild(version);
       });
       button.addEventListener('click', () => play(selected.index));
+      const featured = base.song.id === 's102';
+      if (featured) $('featurePlay').addEventListener('click', () => play(selected.index));
       grid.appendChild(row);
 
       return lang => {
@@ -194,6 +194,9 @@ window.MV_ARCHIVE = (() => {
         const { song } = selected;
         info.textContent = cleanText(song.cast) + ' / ' + formatTime(song.dur);
         button.setAttribute('aria-label', '播放 ' + title + ' ' + languages[song.lang] + '版');
+        if (featured) {
+          $('featureVersion').textContent = languages[song.lang] + '版　' + formatTime(song.dur);
+        }
       };
     });
 

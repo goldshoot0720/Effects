@@ -240,13 +240,21 @@ function ballot({ R, T, O }) {
 }
 
 function lantern({ R, O }, x, y, size) {
-  R(x + size * .44, 0, 2, y, brown);
-  O(x, y, size, size * .88, red);
-  O(x + 2, y + 2, size - 4, size * .72, '#f77e5e');
-  R(x + size * .31, y + 1, size * .38, size * .78, '#ffa970');
-  R(x + size * .25, y - 2, size * .5, 3, yellow);
-  R(x + size * .25, y + size * .82, size * .5, 3, yellow);
-  R(x + size * .44, y + size * .92, 2, size * .28, yellow);
+  const mid = x + size * .5, base = y + size * .86;
+  R(mid - .5, 0, 1, y, '#b77750');
+  O(x - 1, y - 1, size + 2, size * .9 + 2, '#6e243e');
+  O(x, y, size, size * .89, '#c03347');
+  O(x + size * .12, y, size * .76, size * .84, '#fa6644');
+  R(mid - size * .19, y, size * .38, size * .84, '#ffb35d');
+  for (let i = 1; i < 4; i++) R(x + 1, y + i * size * .21, size - 2, .65, '#db4b39');
+  R(mid - size * .25, y + 2, 2, size * .24, page);
+  for (const dy of [y - 2, base]) {
+    R(mid - size * .28, dy, size * .56, 3, copper);
+    R(mid - size * .23, dy, size * .46, 2, yellow);
+  }
+  R(mid - 1, base + 3, 2, 2, yellow);
+  R(mid - 2, base + 5, 4, size * .2, red);
+  R(mid - 1, base + 5, 1, size * .18, '#ff9a4e');
 }
 
 function towers({ R }, x, y, w, h, light, progress = 1) {
@@ -618,6 +626,12 @@ const decor = {
     B.R(0, h * .72, w, 2, '#66516b');
   },
   concert(B, g, w, h) {
+    for (let i = 0; i < 32; i++) {
+      const level = (1 + Math.sin(g.beatN * Math.PI + i * .74)) * .5;
+      const n = Math.floor(3 + level * 8 + 5 * g.F.level);
+      for (let j = 0; j < n; j++)
+        B.R(i * w / 32, h * .85 - j * h * .031, w / 32 - 1, h * .022, j > 9 ? '#9a577f' : '#355579');
+    }
     B.R(0, 10, w, 6, '#3c4b6a');
     B.R(0, 13, w, 2, '#6a657c');
     for (let i = 0; i < 4; i++) {
@@ -690,14 +704,33 @@ const decor = {
     B.S([[w * .77, 16], [w * .83, 16], [w * .86, 22], [w * .74, 22]], '#c99466');
   },
   banquet(B, g, w, h) {
-    B.O(5, 14, w - 10, h * .83, '#29413f');
-    B.R(10, 19, w - 20, h * .73, '#304c43');
-    for (let i = 0; i < 6; i++) {
-      const x = w * (.08 + i * .17);
-      B.R(x, 21, 1, h * .65, '#416051');
-      lantern(B, x, 17 + i % 2 * 5, Math.min(15, w * .08));
+    // A view across the river, framed by a carved lattice and warm lights.
+    const water = Math.floor(h * .69);
+    B.R(0, 0, w, water, '#212542');
+    for (let i = 0; i < 4; i++)
+      B.R(0, water * (.32 + i * .17), w, water * .18, ['#33305a', '#523c68', '#78486c', '#a45d6a'][i]);
+    B.R(0, water, w, h - water, '#23344c');
+    towers(B, 0, water, w, water * .52, '#ffc46d');
+    for (let i = 0; i < 44; i++) {
+      const x = (i * 37 % 101) * w / 101;
+      B.R(x, (i * 23 % 53) * water / 100, 1, 1, '#ffe0a2');
+      B.R(x + Math.sin(g.t * 2 + i) * 2, water + i * 7 % 14, 4 + i % 5, 1, i % 4 ? '#50627b' : '#c47d64');
     }
-    B.R(0, h * .79, w, 3, '#77634d');
+    B.R(0, 0, w, 10, '#472039');
+    B.R(0, 8, w, 1, '#d49259');
+    for (let x = 0; x < w; x += 12) {
+      B.R(x, 2, 9, 1, copper); B.R(x, 3, 1, 4, copper);
+      B.R(x + 3, 5, 6, 1, copper); B.R(x + 8, 3, 1, 3, copper);
+    }
+    B.R(0, h * .81, w, h * .19, '#392236');
+    for (let x = 0; x < w; x += 12) B.R(x, h * .8, 2, h * .16, '#783447');
+    B.R(0, h * .79, w, 4, '#ac5050');
+    B.R(0, h * .79, w, 1, yellow);
+    for (let i = 0; i < 6; i++) {
+      const size = Math.min(16, w * .08, h * .108);
+      const x = w * (i + .5) / 6 - size / 2;
+      lantern(B, x, 16 + i % 2 * 5 + Math.sin(g.t * 1.3 + i), size);
+    }
     if (g.shot.prop === 'money') for (let i = 0; i < 9; i++)
       coin(B, (i * 19 % 91) * w / 100, (i * 41 + g.t * 23) % h, 7);
   }

@@ -19,13 +19,17 @@
 `data/song_sources.json` 定義來源檔名、語言、故事原曲及 PV 編號。
 `data/import-neweffects.json` 記錄來源 repository、checkout revision、來源檔
 SHA-256 與是否為尚未提交的工作目錄內容。匯入程式唯讀來源 checkout。
-單一來源檔更新時，以該檔的 `revision` 查找對應版本。日文頭獎篇的
-`visualSections` 保留舊版 PV 的四段分鏡，讓副歌補回的重唱沿用同一個場景。
+單一來源檔更新時，以該檔的 `revision` 查找對應版本。若匯入後在此專案校時，
+`importedSubtitleSha256` 保存匯入時的 SRT 雜湊，`subtitleSha256` 對應目前的 SRT。
+日文頭獎篇的 `visualSections` 保留舊版 PV 的四段分鏡，讓副歌補回的重唱沿用同一個場景。
+重建時會把分鏡延長到該段最後一句的尾音，避免切掉長音。
 若來源尚未輸出 SRT，僅以該版 `lyrics-<lang>.txt` 與 `timings-<lang>.json`
 生成，保留實際重唱與明確略唱紀錄，不借用其他語言的時間。
 
+**重建現有曲庫**時直接使用儲存庫中的校時檔。只有重新匯入來源時才執行
+`python tools/import_neweffects.py D:\CODE\NewEffects`，這會覆寫本機的音檔、校時字幕與匯入記錄。
+
 ```powershell
-python tools/import_neweffects.py D:\CODE\NewEffects
 python tools/build_songs.py
 node tools/test_songs.cjs
 python tools/test_subtitles.py
