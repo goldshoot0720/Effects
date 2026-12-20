@@ -1,0 +1,607 @@
+"""Terminal lyrics player for the Effects catalog."""
+import argparse
+import random
+from dataclasses import dataclass, field
+import os
+import shutil
+from contextlib import contextmanager
+import ctypes as c
+import json
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+
+
+def assignment(path):
+    # Generated JS ends with a JSON assignment. Never execute the script.
+    statement = (ROOT / path).read_text(encoding="utf8").strip().splitlines()[-1]
+    return json.loads(statement.split("=", 1)[1].removesuffix(";"))
+
+
+def audio_path(relative):
+    local = ROOT / relative
+    if local.is_file():
+        return local
+    import hashlib
+    import tempfile
+    import urllib.request
+
+    manifest =  json.loads((ROOT / "audio.json").read_text(encoding="utf8"))
+    digest = manifest["hashes"][relative]
+    cache = Path.home() / ".effects" / "audio"
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache / f"{digest}.mp3"
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+        return target
+    url = f'https://raw.githubusercontent.com/goldshoot0720/Effects/{manifest["revision"]}/{relative}'
+    print(f"正在下載 {relative} …", flush=True)
+    with urllib.request.urlopen(url, timeout=30) as response:
+        audio = response.read(32 * 1024 * 1024)
+    if hashlib.sha256(audio).hexdigest() != digest:
+        raise OSError(f"{relative} 音檔驗證失敗")
+    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as file:
+        temp = Path(file.name)
+        file.write(audio)
+    try:
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return target
+
+
+def current(lines, seconds):
+    for line in reversed(lines):
+        if line["t"] <= seconds:
+            if seconds < round(line["t"] + line["d"], 3):
+                return line
+            break
+    return None
+
+
+class WindowsPlayer:
+    def __init__(self, path):
+        self.started = False
+        self.api = c.WinDLL("winmm")
+        self.command(f'open "{path}" type mpegvideo alias effects')
+
+    def command(self, command):
+        buf = c.create_unicode_buffer(512)
+        error = self.api.mciSendStringW(command, buf, len(buf), None)
+        if error:
+            self.api.mciGetErrorStringW(error, buf, len(buf))
+            raise OSError(error, buf.value)
+        return buf.value
+
+    def set_volume(self, percent):
+        self.command(f"setaudio effects volume to {percent * 10}")
+
+    def play(self, start):
+        if self.started:
+            self.command("stop effects")
+        else:
+            self.command("set effects time format milliseconds")
+            self.started = True
+        self.command(f"play effects from {int(start * 1000)}")
+
+    def position(self):
+        if self.command("status effects mode") == "playing":
+            return self.elapsed_seconds()
+
+    def pause(self):
+        self.command("pause effects")
+
+    def elapsed_seconds(self):
+        return int(self.command("status effects position")) / 1000
+
+    def close(self):
+        self.command("close effects")
+
+
+class MacPlayer:
+    def __init__(self, path):
+        self.framework = c.CDLL("/System/Library/Frameworks/AVFoundation.framework/AVFoundation")
+        objc = c.CDLL("/usr/lib/libobjc.A.dylib")
+        ptr = c.c_void_p
+        for fn in (objc.objc_getClass, objc.sel_registerName):
+            fn.restype = ptr
+            fn.argtypes = [c.c_char_p]
+
+        # Each Objective-C method needs its own ABI signature, including doubles.
+        def method(name, result=ptr, *args):
+            selector = objc.sel_registerName(name.encode())
+            send = c.CFUNCTYPE(result, ptr, ptr, *args)(("objc_msgSend", objc))
+            return lambda obj, *values: send(obj, selector, *values)
+
+        cls = objc.objc_getClass
+        self.release = method("release", None)
+        self.pool = method("new")(cls(b"NSAutoreleasePool"))
+        string = method("stringWithUTF8String:", ptr, c.c_char_p)(
+            cls(b"NSString"), str(path).encode())
+        url = method("fileURLWithPath:", ptr, ptr)(cls(b"NSURL"), string)
+        allocated = method("alloc")(cls(b"AVAudioPlayer"))
+        self.player = method("initWithContentsOfURL:error:", ptr, ptr, ptr)(allocated, url, None)
+        if not self.player:
+            self.close()
+            raise OSError(f"無法開啟 {path}")
+        self.seek = method("setCurrentTime:", None, c.c_double)
+        self.start = method("play", c.c_bool)
+        self.playing = method("isPlaying", c.c_bool)
+        self.elapsed = method("currentTime", c.c_double)
+        self.suspend = method("pause", None)
+        self.stop = method("stop", None)
+
+        self.volume = method("setVolume:", None, c.c_float)
+
+    def set_volume(self, percent):
+        self.volume(self.player, percent / 100)
+
+    def play(self, start):
+        self.seek(self.player, start)
+        if not self.start(self.player):
+            raise OSError("無法播放，請檢查音訊輸出裝置")
+
+    def position(self):
+        if self.playing(self.player):
+            return self.elapsed_seconds()
+
+    def pause(self):
+        self.suspend(self.player)
+
+    def elapsed_seconds(self):
+        return self.elapsed(self.player)
+
+    def close(self):
+        if self.player:
+            self.stop(self.player)
+            self.release(self.player)
+        self.release(self.pool)
+
+
+@contextmanager
+def keyboard():
+    if not sys.stdin.isatty():
+        yield lambda: None
+        return
+    arrows = dict(zip("ABCD", "pnda"))
+    if sys.platform == "win32":
+        import msvcrt
+
+        def read():
+            if msvcrt.kbhit():
+                key = msvcrt.getwch()
+                if key in ("\x00", "\xe0"):
+                    return dict(zip("HPMK", "pnda")).get(msvcrt.getwch())
+                return key.lower()
+
+        yield read
+    else:
+        import select
+        import termios
+        import tty
+
+        fd = sys.stdin.fileno()
+        saved = termios.tcgetattr(fd)
+
+        def byte(timeout=0):
+            if select.select([fd], [], [], timeout)[0]:
+                return os.read(fd, 1).decode("ascii", "ignore")
+
+        def read():
+            key = byte()
+            if key == "\x1b" and byte(.03) in ("[", "O"):
+                return arrows.get(byte(.03))
+            return key.lower() if key else None
+
+        try:
+            tty.setcbreak(fd)
+            yield read
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+LANGUAGES = {"all": "全部", "zh": "中文", "en": "英文", "ja": "日文", "yue": "粵語"}
+
+
+@dataclass
+class Library:
+    favorites: set = field(default_factory=set)
+    only: bool = False
+    lang: str = "all"
+    query: str = ""
+
+    def matches(self, songs):
+        return [i for i, song in enumerate(songs)
+                if (not self.only or song["id"] in self.favorites)
+                and self.lang in ("all", song["lang"])
+                and self.query in (song["id"] + " " + song["title"]).casefold()]
+
+    def toggle(self, song_id):
+        self.favorites.symmetric_difference_update({song_id})
+        return "已收藏" if song_id in self.favorites else "已取消收藏"
+
+
+def choose(songs, library=None, history=None):
+    library = library or Library()
+    while True:
+        indices = library.matches(songs)
+        scope = "★ 我的最愛" if library.only else "曲庫"
+        print(f"\n{scope} · {LANGUAGES[library.lang]} · {len(indices)} 首  搜尋：{library.query or '全部'}")
+        choices = {}
+        for number, i in enumerate(indices, 1):
+            song = songs[i]
+            star = "★" if song["id"] in library.favorites else " "
+            print(f'{number:2}. {star} {song["id"]:10} {song["lang"]:4} {song["title"]}')
+            choices[str(number)] = choices[song["id"]] = i
+        if not indices:
+            print("沒有符合的歌曲，輸入 C 清除篩選")
+        print("/關鍵字 搜尋   L zh/en/ja/yue/all 語言   F 編號 收藏或取消   F 只看收藏／返回   C 清除")
+        try:
+            value = input("編號或 ID 播放，Enter 預設，Q 離開 > ").strip().casefold()
+        except EOFError:
+            return None
+        if value == "q":
+            return None
+        if value.startswith("/"):
+            library.query = value[1:].strip()
+        elif value == "c":
+            library.only, library.lang, library.query = False, "all", ""
+        elif value == "f":
+            library.only = not library.only
+        elif value.startswith("l ") and value[2:].strip() in LANGUAGES:
+            library.lang = value[2:].strip()
+        elif value.startswith("f ") and value[2:].strip() in choices:
+            song_id = songs[choices[value[2:].strip()]]["id"]
+            print(library.toggle(song_id), song_id)
+            if history:
+                history.save()
+        elif value in choices:
+            return choices[value]
+        elif not value and indices:
+            return choices.get("s102", indices[0]) if len(indices) == len(songs) else indices[0]
+        else:
+            print("請輸入目前清單中的編號、ID 或指令")
+
+
+@contextmanager
+def screen():
+    if not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
+        yield False
+        return
+    if sys.platform == "win32":
+        api = c.WinDLL("kernel32")
+        api.GetStdHandle.restype = c.c_void_p
+        handle = c.c_void_p(api.GetStdHandle(-11))
+        mode = c.c_uint()
+        if not (api.GetConsoleMode(handle, c.byref(mode))
+                and api.SetConsoleMode(handle, mode.value | 0x04)):
+            yield False
+            return
+    try:
+        print("\033[?1049h\033[?25l", end="", flush=True)
+        yield True
+    finally:
+        print("\033[0m\033[?25h\033[?1049l", end="", flush=True)
+        if sys.platform == "win32":
+            api.SetConsoleMode(handle, mode.value)
+
+
+def neighbors(lines, seconds):
+    active = current(lines, seconds)
+    after = next((i for i, row in enumerate(lines) if row["t"] > seconds), len(lines))
+    before = after - (2 if active else 1)
+    return (lines[before] if before >= 0 else None, active,
+            lines[after] if after < len(lines) else None)
+
+
+def clock(seconds):
+    minutes, seconds = divmod(int(seconds), 60)
+    return f"{minutes:02}:{seconds:02}"
+
+
+MODES = ("單次播放", "單曲循環", "全部循環", "隨機播放")
+
+
+@dataclass
+class Playback:
+    volume: int = 100
+    muted: bool = False
+    mode: str = MODES[0]
+    order: list = field(default_factory=list)
+
+    @property
+    def level(self):
+        return 0 if self.muted else self.volume
+
+    def status(self):
+        volume = f"靜音（原 {self.volume}%）" if self.muted else f"{self.volume}%"
+        return f"音量 {volume}    模式 {self.mode}"
+
+    def control(self, key, player):
+        if key == "r":
+            self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
+            self.order.clear()
+            return
+        if key == "v":
+            self.muted = not self.muted
+        else:
+            step = 5 if key in ("+", "=") else -5
+            self.volume = min(100, max(0, self.volume + step))
+            self.muted = False
+        player.set_volume(self.level)
+
+    def advance(self, index, count, action):
+        if action is None:
+            if self.mode == "單次播放":
+                return None
+            if self.mode == "單曲循環":
+                return index
+        step = -1 if action == "p" else 1
+        if self.mode != "隨機播放":
+            return (index + step) % count
+        if not self.order:
+            self.order = [i for i in range(count) if i != index]
+            random.shuffle(self.order)
+            self.order.insert(0, index)
+        target = self.order.index(index) + step
+        if target == count and count > 1:
+            random.shuffle(self.order)
+            if self.order[0] == index:
+                self.order[0], self.order[1] = self.order[1], index
+            target = 0
+        return self.order[target]
+
+
+@dataclass
+class History:
+    path: Path
+    playback: Playback = field(default_factory=Playback)
+    song: str = ""
+    position: float = 0
+    failed: bool = False
+    library: Library = field(default_factory=Library)
+    resume_only: bool = False
+
+    def load(self, songs):
+        try:
+            data = json.loads(self.path.read_text(encoding="utf8"))
+        except (OSError, ValueError, RecursionError):
+            return
+        if not isinstance(data, dict):
+            return
+        favorites = data.get("favorites")
+        if isinstance(favorites, list):
+            self.library.favorites = {key for key in favorites if isinstance(key, str) and key in songs}
+        self.resume_only = data.get("favorites_only") is True
+        volume = data.get("volume")
+        if type(volume) is int and 0 <= volume <= 100:
+            self.playback.volume = volume
+        self.playback.muted = data.get("muted") is True
+        if data.get("mode") in MODES:
+            self.playback.mode = data["mode"]
+        song = data.get("song")
+        if isinstance(song, str) and song in songs and (not self.resume_only or song in self.library.favorites):
+            self.song = song
+            pos = data.get("position")
+            if type(pos) in (int, float) and 0 <= pos < songs[song]["dur"]:
+                self.position = pos
+
+    def save(self):
+        if self.failed:
+            return
+        data = dict(favorites=sorted(self.library.favorites), favorites_only=self.resume_only,
+                    song=self.song, position=self.position, volume=self.playback.volume,
+                    muted=self.playback.muted, mode=self.playback.mode)
+        temp = self.path.with_suffix(f".{os.getpid()}.tmp")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
+            temp.replace(self.path)
+        except OSError as exc:
+            self.failed = True
+            print(f"無法儲存播放記錄：{exc}", file=sys.stderr)
+
+    def prompt(self, songs):
+        song = songs[self.song]
+        print(f'上次播放：{song["title"]} · {self.song}  '
+              f'{clock(self.position)} / {clock(song["dur"])}  {self.playback.status()}')
+        while True:
+            try:
+                key = input("Enter 繼續播放 / B 從頭播放 / M 選歌 / Q 離開 > ").strip().lower()
+            except EOFError:
+                return "q", 0
+            if key in ("", "b"):
+                self.library.only = self.resume_only and self.song in self.library.favorites
+                return self.song, self.position if not key else 0
+            if key in ("m", "q"):
+                return (None if key == "m" else "q"), 0
+
+
+def frame(title, lines, pos, duration, offset, paused, width, playback=None):
+    pos = min(duration, max(0, pos))
+    size = max(4, min(56, width - 24))
+    filled = int(size * pos / duration)
+    bar = "█" * filled + "─" * (size - filled)
+    state = "暫停" if paused else "播放"
+    rows = [title, (playback or Playback()).status(), f"{state}  {clock(pos)} [{bar}] {clock(duration)}", ""]
+    for i, line in enumerate(neighbors(lines, pos + offset)):
+        text = line["text"] if line else ("♫" if i == 1 else "")
+        if line and line.get("translation"):
+            text += "\n    " + line["translation"]
+        if i == 1:
+            text = "\033[1;96m  ▶ " + text + "\033[0m"
+        else:
+            text = "    " + text
+        rows.extend([text, ""])
+    rows.append("空白 暫停／繼續   ↑ P 上一首   ↓ N 下一首\n← A 倒轉 5 秒   → D 快轉 5 秒   M 選歌   Q 離開\n+ / - 音量   V 靜音   R 播放模式   F 收藏／取消")
+    return "\033[H" + "\033[K\n".join("\n".join(rows).split("\n")) + "\033[J"
+
+
+def display(player, lines, offset, duration, read, title=None, playback=None, history=None, library=None, song_id=None):
+    checkpoint = time.monotonic()
+    playback = playback or Playback()
+    paused = False
+    previous = None
+    while True:
+        if not paused:
+            pos = player.position()
+            if pos is None:
+                if history:
+                    history.position = 0
+                if title is None:
+                    print("播放完畢")
+                return
+        key = read()
+        if key in ("q", "m", "p", "n"):
+            if history:
+                history.position = pos
+            return key
+        if key == "f" and library:
+            message = library.toggle(song_id)
+            if title is None:
+                print(message, song_id, flush=True)
+            previous = None
+            if library.only:
+                if history:
+                    history.position = pos
+                return "m"
+        elif key in ("+", "=", "-", "v", "r"):
+            playback.control(key, player)
+            if title is None:
+                print(playback.status(), flush=True)
+        elif key == " ":
+            if paused:
+                player.play(pos)
+            else:
+                player.pause()
+                pos = player.elapsed_seconds()
+            paused = not paused
+        elif key in ("a", "d"):
+            pos = max(0, min(duration - .1, pos + (5 if key == "d" else -5)))
+            if not paused:
+                player.play(pos)
+            previous = None
+
+        if history:
+            history.position = pos
+            now = time.monotonic()
+            if key or (not paused and now - checkpoint >= 5):
+                history.save()
+                checkpoint = now
+
+        if title is not None:
+            width = shutil.get_terminal_size().columns
+            marker = "★ " if library and song_id in library.favorites else ""
+            view = frame(marker + title, lines, pos, duration, offset, paused, width, playback)
+            if view != previous:
+                print(view, end="", flush=True)
+                previous = view
+            time.sleep(0.025)
+            continue
+
+        line = current(lines, pos + offset)
+        if (line, paused) != previous:
+            minutes, seconds = divmod(int(pos), 60)
+            words = line["text"] if line else "♫"
+            state = "暫停 " if paused else ""
+            print(f"[{minutes:02}:{seconds:02}] {state}{words}", flush=True)
+            if line and line.get("translation"):
+                print("        " + line["translation"], flush=True)
+            previous = (line, paused)
+        time.sleep(0.025)
+
+
+def run(songs, index, backend, start, offset, history=None):
+    playback = history.playback if history else Playback()
+    library = history.library if history else Library()
+    queue = library.matches(songs)
+    while True:
+        if index is None:
+            index = choose(songs, library, history)
+            queue = library.matches(songs)
+            if index is None:
+                return
+        song = songs[index]
+        if not 0 <= start < song["dur"]:
+            raise ValueError(f'起播秒數須介於 0 到 {song["dur"]} 之間')
+        lines = assignment(song["src"])["lines"]
+        title = f'{song["title"]} · {song["id"]}'
+        if library.only:
+            title += " · 我的最愛"
+        player = backend(audio_path(song["audio"]))
+        try:
+            with keyboard() as read, screen() as live:
+                if not live:
+                    print(title, playback.status(), flush=True)
+                player.set_volume(playback.level)
+                player.play(start)
+                if history:
+                    history.resume_only = library.only
+                    history.song, history.position = song["id"], start
+                    history.save()
+                try:
+                    action = display(player, lines, offset, song["dur"], read,
+                                     title if live else None, playback, history, library, song["id"])
+                finally:
+                    if history:
+                        history.save()
+        finally:
+            player.close()
+        if action == "q":
+            return
+        start = 0
+        if action == "m":
+            playback.order.clear()
+            index = None
+            continue
+        target = playback.advance(queue.index(index), len(queue), action)
+        index = queue[target] if target is not None else None
+        if index is None and live:
+            total = clock(song["dur"])
+            print(f"{title}  {total} / {total}  播放完畢")
+        if index is None:
+            return
+
+
+def main():
+    songs = {song["id"]: song for song in assignment("data/songs.js")}
+    parser = argparse.ArgumentParser(description="鋒兄宇宙 · 同步歌詞")
+    parser.add_argument("song", nargs="?", help="歌曲 ID，省略時互動選歌")
+    parser.add_argument("--list", action="store_true", help="列出所有版本")
+    parser.add_argument("--start", type=float, help="起播秒數")
+    parser.add_argument("--offset", type=int, default=0, help="歌詞提前毫秒數，負值延後")
+    args = parser.parse_args()
+    if args.list:
+        for key, song in songs.items():
+            print(f'{key:10} {song["lang"]:4} {song["title"]}')
+        return
+    selected = args.song
+    if selected is None and not sys.stdin.isatty():
+        selected = "s102"
+    if selected and selected not in songs:
+        parser.error("找不到歌曲，請用 --list 查看 ID")
+    backend = {"darwin": MacPlayer, "win32": WindowsPlayer}.get(sys.platform)
+    if not backend:
+        parser.error("播放支援 macOS 和 Windows")
+    history = History(Path.home() / ".effects" / "playback.json")
+    history.load(songs)
+    start = args.start
+    if selected is None and start is None and history.song:
+        selected, start = history.prompt(songs)
+        if selected == "q":
+            return
+    index = list(songs).index(selected) if selected else None
+    try:
+        run(list(songs.values()), index, backend, start or 0, args.offset / 1000, history)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print()
+    except OSError as exc:
+        sys.exit(str(exc))

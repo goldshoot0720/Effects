@@ -171,3 +171,98 @@ pwsh scripts/build-release.ps1 -Version 2.0.0
 ---
 
 音樂與歌詞版權屬原作者（鋒兄 · 塗哥）。
+
+## 終端機同步歌詞
+
+### npm 安裝
+
+需要 Node.js 18 以上、npm 和 Python 3.9 以上。安裝後可在任意目錄執行 `effects`，例如 `effects --list`、`effects s102`。安裝包內含曲庫和歌詞，各版本音檔首次播放時從 GitHub 下載並驗證 SHA-256，快取於使用者家目錄的 `.effects/audio`。
+
+從本機專案根目錄安裝（macOS）：
+
+```sh
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.0.0.tgz
+export PATH="$HOME/.local/bin:$PATH"
+effects
+```
+
+Windows CMD 和 PowerShell 使用 npm 預設全域目錄，請確認該目錄已加入 PATH。PowerShell 可用 `effects.cmd` 啟動。
+
+```bat
+npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.0.0.tgz
+effects.cmd
+```
+
+安裝包推送至 GitHub main 分支後，macOS 可直接使用以下指令。Windows 可將上述本機檔案路徑換成同一個網址。
+
+```sh
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.0.0.tgz
+export PATH="$HOME/.local/bin:$PATH"
+effects
+```
+
+維護者可用 `python3 cli/build.py` 重建安裝包。音檔需先提交，並確保該提交在 GitHub 可讀取。
+
+### 直接執行 Python
+
+
+在專案根目錄執行，需要 Python 3.9 以上，無須安裝第三方套件。macOS 使用 AVAudioPlayer，Windows 使用系統 MCI 的 MP3 播放功能。按 Ctrl+C 停止。
+
+| 操作 | macOS 終端機 | Windows CMD 與 PowerShell |
+| --- | --- | --- |
+| 查詢曲目 ID | `python3 effects.py --list` | `py -3 effects.py --list` |
+| 互動選歌（Enter 預設 s102） | `python3 effects.py` | `py -3 effects.py` |
+| 英文版從第 12 秒開始 | `python3 effects.py s103 --start 12` | `py -3 effects.py s103 --start 12` |
+| 日文版歌詞延後 200 毫秒 | `python3 effects.py s104 --offset -200` | `py -3 effects.py s104 --offset -200` |
+
+Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進度逐行輸出，過場顯示 ♫，英日版附繁中翻譯。若歌詞太慢，可用 `--offset 150` 提前 150 毫秒。
+
+選歌時輸入編號或歌曲 ID，再按 Enter。直接指定 ID 可跳過選單。播放中按鍵立即生效，無須按 Enter。
+
+| 按鍵 | 功能 |
+| --- | --- |
+| 空白鍵 | 暫停或繼續 |
+| ↑ 或 P / ↓ 或 N | 上一首 / 下一首，依清單順序首尾循環 |
+| ← 或 A / → 或 D | 倒轉 / 快轉 5 秒 |
+| M | 停止並返回選歌 |
+| Q | 離開 |
+
+暫停時可前後跳轉並查看同步歌詞，按空白鍵從新位置繼續。切歌會從新曲開頭播放，單曲自然播完後結束程式。
+
+播放畫面在原位更新進度條、目前時間與總時間（分:秒）。中央以亮青色粗體和 ▶ 標出當前歌詞，上下分別顯示上一句和下一句。前奏、間奏與尾奏用 ♫ 表示。輸出重新導向或終端機不支援 ANSI 控制時，改為逐行輸出時間與歌詞。
+
+### 音量與播放模式
+
+畫面頂端顯示音量和播放模式。設定在切歌和返回選單時保留，首次使用預設為 100% 音量和單次播放。
+
+| 按鍵 | 功能 |
+| --- | --- |
+| + 或 = / - | 增加或降低 5 個百分點，調整時解除靜音 |
+| V | 靜音或恢復原音量 |
+| R | 依序切換單次播放、單曲循環、全部循環、隨機播放 |
+
+單次播放在歌曲結束後退出。單曲循環會從頭重播，仍可手動切歌。全部循環按曲庫順序播放，最後一首接回第一首。隨機播放將所有版本打亂，每輪各播一次，換輪時避免連續播放同一版本。
+
+### 繼續上次播放
+
+直接執行 `python3 effects.py`（Windows 用 `py -3 effects.py`）。若有播放記錄，會顯示上次的歌曲、進度、音量和模式。按 Enter 從上次位置繼續，或輸入 B 從頭播放、M 重新選歌、Q 離開，再按 Enter。單曲自然播完後，記錄位置歸零。
+
+指定歌曲 ID 或 `--start` 會略過續播提示，仍會還原音量、靜音和播放模式。隨機模式會重新洗牌。
+
+播放時每 5 秒自動儲存，暫停、跳轉、調整音量、切換模式、返回選單及正常退出時也會儲存。記錄位於 macOS 的 `~/.effects/playback.json` 或 Windows 的 `%USERPROFILE%\.effects\playback.json`。關閉程式後刪除該檔即可重設。
+
+### 搜尋、語言與我的最愛
+
+在選歌畫面輸入指令後按 Enter。可疊加搜尋、語言與收藏條件，編號依當前結果重新排列。播放中按 M 回到選歌。
+
+| 輸入 | 功能 |
+| --- | --- |
+| `/頭獎` 或 `/s023` | 搜尋曲名或 ID，單獨輸入 `/` 清除關鍵字 |
+| `L zh`、`L en`、`L ja`、`L yue` | 篩選中文、英文、日文、粵語，`L all` 取消語言限制 |
+| `F 1` 或 `F s023-en` | 收藏或取消收藏目前清單中的版本，★ 表示已收藏 |
+| `F` | 切換只看我的最愛，保留其他條件 |
+| `C` | 清除所有篩選，保留收藏 |
+
+只播放收藏時，輸入 `C`、`F`，再輸入編號播放。按 R 選「全部循環」或「隨機播放」即可連播。切歌、循環與隨機播放都限於目前清單。播放中直接按 F 收藏或取消收藏；在我的最愛中取消收藏會停止該曲並返回清單。
+
+收藏依歌曲版本立即存入播放記錄。下次啟動可按 M 進入選歌，再輸入 F 查看。從我的最愛續播仍限收藏歌曲，搜尋和語言條件則在重新啟動時清除。刪除播放記錄也會清除收藏。

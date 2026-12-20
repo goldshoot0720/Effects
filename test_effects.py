@@ -1,0 +1,261 @@
+import unittest
+from unittest.mock import Mock, patch, call
+
+import effects
+
+
+class PlayerTests(unittest.TestCase):
+    def test_catalog(self):
+        songs = effects.assignment("data/songs.js")
+        self.assertEqual(len(songs), 36)
+        for song in songs:
+            with self.subTest(song=song["id"]):
+                data = effects.assignment(song["src"])
+                self.assertEqual(data["audio"], song["audio"])
+                self.assertTrue((effects.ROOT / song["audio"]).is_file())
+                lines = data["lines"]
+                self.assertEqual(len(lines), song["lines"])
+                for line in lines:
+                    self.assertIs(effects.current(lines, line["t"]), line)
+
+    def test_gap_and_seek(self):
+        lines = [{"t": 1, "d": 0.3}, {"t": 2, "d": 1}]
+        for t, expected in [(0, None), (1.3, None), (2.5, lines[1]),
+                            (1.2, lines[0]), (3, None)]:
+            self.assertIs(effects.current(lines, t), expected)
+
+    def test_windows_clock(self):
+        player = effects.WindowsPlayer.__new__(effects.WindowsPlayer)
+        player.started = False
+        player.command = Mock(side_effect=["", "", "playing", "11430", "stopped", ""])
+        player.play(11.25)
+        self.assertEqual(player.position(), 11.43)
+        self.assertIsNone(player.position())
+        player.close()
+        self.assertEqual([call.args[0] for call in player.command.call_args_list], [
+            "set effects time format milliseconds", "play effects from 11250",
+            "status effects mode", "status effects position", "status effects mode",
+            "close effects"])
+
+    @patch("builtins.input", side_effect=["bad", "2", "s023", "q"])
+    @patch("builtins.print")
+    def test_menu(self, output, prompt):
+        songs = effects.assignment("data/songs.js")
+        self.assertEqual(effects.choose(songs), 1)
+        self.assertEqual(effects.choose(songs), 0)
+        self.assertIsNone(effects.choose(songs))
+
+    @patch("effects.time.sleep")
+    @patch("builtins.print")
+    def test_paused_seek(self, output, sleep):
+        player = Mock()
+        player.position.return_value = player.elapsed_seconds.return_value = 1
+        lines = [dict(t=1, d=1, text="甲"), dict(t=6, d=1, text="乙")]
+        keys = iter(" da dq")
+        effects.display(player, lines, 0, 20, keys.__next__)
+        player.pause.assert_called_once()
+        self.assertEqual(player.play.call_args_list, [call(1), call(6)])
+        self.assertEqual([c.args[0] for c in output.call_args_list], [
+            "[00:01] 暫停 甲", "[00:06] 暫停 乙", "[00:01] 暫停 甲",
+            "[00:01] 甲", "[00:06] 乙"])
+
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_switch(self, output, keyboard):
+        songs = effects.assignment("data/songs.js")
+        backend = Mock()
+        backend.return_value.position.return_value = 0
+        keyboard.return_value.__enter__.return_value = iter("pnq").__next__
+        effects.run(songs, 0, backend, 3, 0)
+        self.assertEqual(backend.call_args_list, [
+            call(effects.ROOT / songs[i]["audio"]) for i in [0, -1, 0]])
+        self.assertEqual(backend.return_value.close.call_count, 3)
+        self.assertEqual(backend.return_value.play.call_args_list, [call(3), call(0), call(0)])
+
+    def test_neighbors(self):
+        lines = [dict(t=i, d=1, text=str(i)) for i in (1, 3, 4)]
+        a, b, c = lines
+        for pos, expected in [(0, (None, None, a)), (1, (None, a, b)),
+                              (2, (a, None, b)), (3, (a, b, c)),
+                              (4, (b, c, None)), (5, (c, None, None))]:
+            self.assertEqual(effects.neighbors(lines, pos), expected)
+
+    def test_frame(self):
+        lines = [dict(t=61, d=1, text="Now", translation="現在")]
+        view = effects.frame("Song", lines, 60, 120, 1, True, 44)
+        self.assertIn("暫停  01:00 [" + "█" * 10 + "─" * 10 + "] 02:00", view)
+        self.assertIn("\033[1;96m  ▶ Now\033[K\n    現在\033[0m", view)
+        self.assertEqual(view.count("\033[1;96m"), 1)
+
+    @patch("effects.sys.platform", "darwin")
+    @patch.dict("os.environ", TERM="xterm")
+    @patch("sys.stdout")
+    def test_screen_cleanup(self, output):
+        with self.assertRaises(KeyboardInterrupt):
+            with effects.screen() as live:
+                self.assertTrue(live)
+                raise KeyboardInterrupt
+        output.write.assert_any_call("\033[0m\033[?25h\033[?1049l")
+
+    def test_volume_and_status(self):
+        p = effects.Playback()
+        player = Mock()
+        for key in "+-vv":
+            p.control(key, player)
+        self.assertEqual(player.set_volume.call_args_list,
+                         [call(100), call(95), call(0), call(95)])
+        p.control("v", player)
+        p.control("r", player)
+        view = effects.frame("Song", [], 1, 100, 0, True, 80, p)
+        self.assertIn("靜音（原 95%）", view)
+        self.assertIn("單曲循環", view)
+        for _ in range(22):
+            p.control("-", player)
+        self.assertEqual(p.volume, 0)
+        self.assertFalse(p.muted)
+
+    def test_modes(self):
+        p = effects.Playback()
+        self.assertIsNone(p.advance(2, 3, None))
+        p.control("r", None)
+        self.assertEqual(p.advance(2, 3, None), 2)
+        self.assertEqual(p.advance(2, 3, "n"), 0)
+        p.control("r", None)
+        self.assertEqual(p.advance(2, 3, None), 0)
+        p.control("r", None)
+        sequence = [2]
+        for _ in range(29):
+            sequence.append(p.advance(sequence[-1], 3, None))
+        for i in range(0, 30, 3):
+            self.assertEqual(set(sequence[i:i+3]), {0, 1, 2})
+        self.assertTrue(all(a != b for a, b in zip(sequence, sequence[1:])))
+        p.control("r", None)
+        self.assertEqual(p.mode, "單次播放")
+
+    @patch("effects.time.sleep")
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_mute_across_songs(self, output, keyboard, sleep):
+        backend = Mock()
+        backend.return_value.position.return_value = 1
+        keyboard.return_value.__enter__.return_value = iter("-vnvq").__next__
+        effects.run(effects.assignment("data/songs.js"), 0, backend, 0, 0)
+        self.assertEqual(backend.return_value.set_volume.call_args_list,
+                         [call(100), call(95), call(0), call(0), call(95)])
+
+    def test_windows_volume(self):
+        player = effects.WindowsPlayer.__new__(effects.WindowsPlayer)
+        player.command = Mock()
+        player.set_volume(35)
+        player.command.assert_called_once_with("setaudio effects volume to 350")
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = effects.Path(folder.name) / "state" / "playback.json"
+        self.songs = {s["id"]: s for s in effects.assignment("data/songs.js")}
+
+    def reload(self):
+        history = effects.History(self.path)
+        history.load(self.songs)
+        return history
+
+    @patch("effects.time.sleep")
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_restart(self, output, keyboard, sleep):
+        backend = Mock()
+        player = backend.return_value
+        player.position.return_value = player.elapsed_seconds.return_value = 12.75
+        keyboard.return_value.__enter__.return_value = iter("-vr dq").__next__
+        songs = list(self.songs.values())
+        effects.run(songs, 0, backend, 0, 0, self.reload())
+        saved = self.reload()
+        self.assertEqual(saved.playback, effects.Playback(95, True, "單曲循環"))
+        with patch("builtins.input", side_effect=["", "b", "m", "q"]):
+            for expected in [(songs[0]["id"], 17.75), (songs[0]["id"], 0),
+                             (None, 0), ("q", 0)]:
+                self.assertEqual(saved.prompt(self.songs), expected)
+        keyboard.return_value.__enter__.return_value = lambda: "q"
+        player.position.return_value = 17.75
+        effects.run(songs, 0, backend, saved.position, 0, saved)
+        player.play.assert_called_with(17.75)
+        player.set_volume.assert_called_with(0)
+
+    def test_invalid_history(self):
+        self.reload().save()
+        for text in ["{", "null", '{"song":"gone"}',
+                     '{"song":"s102","position":-1,"volume":101,"mode":"bad"}']:
+            self.path.write_text(text, encoding="utf8")
+            saved = self.reload()
+            self.assertEqual(saved.position, 0)
+            self.assertEqual(saved.playback, effects.Playback())
+
+    @patch("effects.time.sleep")
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_interrupt_and_completion(self, output, keyboard, sleep):
+        backend = Mock()
+        backend.return_value.position.side_effect = [21.3, KeyboardInterrupt, None]
+        keyboard.return_value.__enter__.return_value = lambda: None
+        songs = list(self.songs.values())
+        with self.assertRaises(KeyboardInterrupt):
+            effects.run(songs, 0, backend, 0, 0, self.reload())
+        self.assertEqual(self.reload().position, 21.3)
+        effects.run(songs, 0, backend, 21.3, 0, self.reload())
+        self.assertEqual(self.reload().position, 0)
+
+    @patch("builtins.print")
+    def test_search_and_favorites(self, output):
+        songs = list(self.songs.values())
+        history = self.reload()
+        with patch("builtins.input", side_effect=["/百年", "L en", "F 1", "F", "1"]):
+            index = effects.choose(songs, history.library, history)
+        self.assertEqual(songs[index]["id"], "s023-en")
+        saved = self.reload()
+        self.assertEqual(saved.library.favorites, {"s023-en"})
+        with patch("builtins.input", side_effect=["f", "f S023-EN", "", "c", "/S023-JA", "1"]):
+            index = effects.choose(songs, saved.library, saved)
+        self.assertEqual(songs[index]["id"], "s023-ja")
+        self.assertFalse(self.reload().library.favorites)
+
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_filtered_queue(self, output, keyboard):
+        backend = Mock()
+        backend.return_value.position.return_value = 1
+        history = self.reload()
+        history.library.favorites = {"s023-en", "s024-en", "s023-ja"}
+        for mode in ("全部循環", "隨機播放"):
+            history.playback = effects.Playback(mode=mode)
+            history.library.only = False
+            keyboard.return_value.__enter__.return_value = iter("npq").__next__
+            with patch("builtins.input", side_effect=["l en", "f", "1"]):
+                effects.run(list(self.songs.values()), None, backend, 0, 0, history)
+            self.assertEqual([c.args[0].stem for c in backend.call_args_list],
+                             ["s023-en", "s024-en", "s023-en"])
+            backend.reset_mock()
+        saved = self.reload()
+        with patch("builtins.input", return_value=""):
+            saved.prompt(self.songs)
+        self.assertTrue(saved.library.only)
+
+    @patch("effects.time.sleep")
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_live_favorite(self, output, keyboard, sleep):
+        backend = Mock()
+        backend.return_value.position.return_value = 1
+        keyboard.return_value.__enter__.return_value = iter("fq").__next__
+        effects.run(list(self.songs.values()), 0, backend, 0, 0, self.reload())
+        saved = self.reload()
+        self.assertEqual(saved.library.favorites, {"s023"})
+        saved.library.only = True
+        keyboard.return_value.__enter__.return_value = iter("f").__next__
+        with patch("builtins.input", return_value="q"):
+            effects.run(list(self.songs.values()), 0, backend, 0, 0, saved)
+        self.assertFalse(self.reload().library.favorites)
+        self.assertEqual(backend.call_count, 2)
