@@ -293,6 +293,7 @@ class Library:
     favorites: set = field(default_factory=set)
     only: bool = False
     lang: str = "all"
+    preferred: str = "zh"
     query: str = ""
 
     def matches(self, songs):
@@ -309,6 +310,8 @@ class Library:
 def choose_language(songs, versions, library, title):
     if len(versions) == 1:
         return versions[0]
+    available = [songs[i]["lang"] for i in versions]
+    default = library.preferred if library.preferred in available else available[0]
     print(f"\n選擇語言 · {title}")
     choices = {}
     for n, i in enumerate(versions, 1):
@@ -317,11 +320,11 @@ def choose_language(songs, versions, library, title):
         print(f'{n}. {star} {LANGUAGES[song["lang"]]}  {song["id"]}')
         choices[str(n)] = choices[song["lang"]] = i
     while True:
-        value = input("語言編號或代碼（Enter 第一項，B 返回，Q 離開）> ").strip().lower()
+        value = input(f"語言編號或代碼（Enter {LANGUAGES[default]}，B 返回，Q 離開）> ").strip().lower()
         if value in ("b", "q"):
             return value
-        if (value or "1") in choices:
-            return choices[value or "1"]
+        if (value or default) in choices:
+            return choices[value or default]
 
 
 def choose(songs, library=None, history=None):
@@ -501,6 +504,9 @@ class History:
         if isinstance(favorites, list):
             self.library.favorites = {key for key in favorites if isinstance(key, str) and key in songs}
         self.resume_only = data.get("favorites_only") is True
+        language = data.get("language")
+        if isinstance(language, str) and language in LANGUAGES and language != "all":
+            self.library.preferred = language
         volume = data.get("volume")
         if type(volume) is int and 0 <= volume <= 100:
             self.playback.volume = volume
@@ -510,6 +516,8 @@ class History:
         song = data.get("song")
         if isinstance(song, str) and song in songs and (not self.resume_only or song in self.library.favorites):
             self.song = song
+            if "language" not in data:
+                self.library.preferred = songs[song]["lang"]
             pos = data.get("position")
             if type(pos) in (int, float) and 0 <= pos < songs[song]["dur"]:
                 self.position = pos
@@ -517,7 +525,7 @@ class History:
     def save(self):
         if self.failed:
             return
-        data = dict(favorites=sorted(self.library.favorites), favorites_only=self.resume_only,
+        data = dict(language=self.library.preferred, favorites=sorted(self.library.favorites), favorites_only=self.resume_only,
                     song=self.song, position=self.position, volume=self.playback.volume,
                     muted=self.playback.muted, mode=self.playback.mode)
         temp = self.path.with_suffix(f".{os.getpid()}.tmp")
@@ -642,18 +650,18 @@ def display(player, lines, offset, duration, read, title=None, playback=None, hi
 def run(songs, index, backend, start, offset, history=None):
     playback = history.playback if history else Playback()
     library = history.library if history else Library()
-    queue = library.matches(songs)
     while True:
         if index is None:
             index = choose(songs, library, history)
-            queue = library.matches(songs)
             if index is None:
                 return
         song = songs[index]
+        language = song["lang"]
+        queue = [i for i in library.matches(songs) if songs[i]["lang"] == language]
         if not 0 <= start < song["dur"]:
             raise ValueError(f'起播秒數須介於 0 到 {song["dur"]} 之間')
         lines = assignment(song["src"])["lines"]
-        title = f'{song["title"]} · {song["id"]}'
+        title = f'{song["title"]} · {song["id"]} · {LANGUAGES[language]} ({len(queue)} 首)'
         if library.only:
             title += " · 我的最愛"
         player = backend(audio_path(song["audio"]))
@@ -663,6 +671,7 @@ def run(songs, index, backend, start, offset, history=None):
                     print(title, playback.status(), flush=True)
                 player.set_volume(playback.level)
                 player.play(start)
+                library.preferred = language
                 if history:
                     history.resume_only = library.only
                     history.song, history.position = song["id"], start

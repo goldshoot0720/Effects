@@ -68,7 +68,7 @@ class PlayerTests(unittest.TestCase):
         keyboard.return_value.__enter__.return_value = iter("pnq").__next__
         effects.run(songs, 0, backend, 3, 0)
         self.assertEqual(backend.call_args_list, [
-            call(effects.ROOT / songs[i]["audio"]) for i in [0, -1, 0]])
+            call(effects.ROOT / songs[i]["audio"]) for i in [0, -4, 0]])
         self.assertEqual(backend.return_value.close.call_count, 3)
         self.assertEqual(backend.return_value.play.call_args_list, [call(3), call(0), call(0)])
 
@@ -308,3 +308,31 @@ class HistoryTests(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(effects.audio_path("test.mp3").read_bytes(), data)
             self.assertEqual(request.call_count, 2)
+
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_language_queue_and_restart(self, output, keyboard):
+        songs = list(self.songs.values())
+        for language in ("zh", "en", "ja", "yue"):
+            expected = [s["id"] for s in songs if s["lang"] == language]
+            for mode in ("全部循環", "隨機播放"):
+                history = self.reload()
+                history.playback = effects.Playback(mode=mode)
+                backend = Mock()
+                with patch("builtins.input", side_effect=["9", language]), patch(
+                        "effects.display", side_effect=[None] * 9 + ["q"]):
+                    effects.run(songs, None, backend, 0, 0, history)
+                played = [c.args[0].stem for c in backend.call_args_list]
+                self.assertCountEqual(played[:9], expected)
+                self.assertIn(played[9], expected)
+                if mode == "全部循環":
+                    self.assertEqual(played, [expected[-1]] + expected)
+                saved = self.reload()
+                with patch("builtins.input", side_effect=["1", ""]):
+                    index = effects.choose(songs, saved.library, saved)
+                self.assertEqual(songs[index]["lang"], language)
+
+    def test_legacy_language(self):
+        self.path.parent.mkdir()
+        self.path.write_text('{"song":"s105"}', encoding="utf8")
+        self.assertEqual(self.reload().library.preferred, "yue")

@@ -181,7 +181,7 @@ pwsh scripts/build-release.ps1 -Version 2.0.0
 從本機專案根目錄安裝（macOS）：
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.1.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.2.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -189,14 +189,14 @@ effects
 Windows CMD 和 PowerShell 使用 npm 預設全域目錄，請確認該目錄已加入 PATH。PowerShell 可用 `effects.cmd` 啟動。
 
 ```bat
-npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.1.0.tgz
+npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.2.0.tgz
 effects.cmd
 ```
 
 安裝包推送至 GitHub main 分支後，macOS 可直接使用以下指令。Windows 可將上述本機檔案路徑換成同一個網址。
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.1.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.2.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -255,7 +255,7 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 | V | 靜音或恢復原音量 |
 | R | 依序切換單次播放、單曲循環、全部循環、隨機播放 |
 
-單次播放在歌曲結束後退出。單曲循環會從頭重播，仍可手動切歌。全部循環按曲庫順序播放，最後一首接回第一首。隨機播放將所有版本打亂，每輪各播一次，換輪時避免連續播放同一版本。
+單次播放在歌曲結束後退出。單曲循環會從頭重播，仍可手動切歌。全部循環按曲庫順序播放，最後一首接回第一首。隨機播放將目前清單中的同語言歌曲打亂，每輪各播一次，換輪時避免連續播放同一版本。
 
 ### 繼續上次播放
 
@@ -267,7 +267,9 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 
 ### 搜尋、語言與我的最愛
 
-選歌畫面先列出 9 個歌名。輸入編號或完整歌名後，再選中文、英文、日文或粵語，輸入 B 可返回。若只有一個符合的版本，或直接輸入版本 ID，會跳過語言選單。按兩次 Enter 預設播放 s102。
+選歌畫面先列出 9 個歌名。輸入編號或完整歌名後，再選中文、英文、日文或粵語，輸入 B 可返回。若只有一個符合的版本，或直接輸入版本 ID，會跳過語言選單。首次使用按兩次 Enter 預設播放 s102。
+
+上一首、下一首、全部循環和隨機播放都只使用所選語言，並保留搜尋與收藏限制。播放畫面顯示語言和可播首數。重新啟動後，語言選單按 Enter 沿用上次播放的語言。若該語言不在清單中，預設選第一個可用版本。要切換語言，按 M 返回選歌，若有語言篩選可先輸入 L all。
 
 在選歌畫面輸入指令後按 Enter。可疊加搜尋、語言與收藏條件，編號依當前結果重新排列。播放中按 M 回到選歌。
 
@@ -281,4 +283,4 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 
 只播放收藏時，輸入 `C`、`F`，再輸入編號播放。按 R 選「全部循環」或「隨機播放」即可連播。切歌、循環與隨機播放都限於目前清單。播放中直接按 F 收藏或取消收藏；在我的最愛中取消收藏會停止該曲並返回清單。
 
-收藏依歌曲版本立即存入播放記錄。下次啟動可按 M 進入選歌，再輸入 F 查看。從我的最愛續播仍限收藏歌曲，搜尋和語言條件則在重新啟動時清除。刪除播放記錄也會清除收藏。
+收藏依歌曲版本立即存入播放記錄。下次啟動可按 M 進入選歌，再輸入 F 查看。從我的最愛續播仍限收藏歌曲，重新啟動時清除搜尋和篩選條件，並保留語言偏好。刪除播放記錄也會清除收藏。
