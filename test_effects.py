@@ -37,7 +37,7 @@ class PlayerTests(unittest.TestCase):
             "status effects mode", "status effects position", "status effects mode",
             "close effects"])
 
-    @patch("builtins.input", side_effect=["bad", "2", "s023", "q"])
+    @patch("builtins.input", side_effect=["bad", "1", "2", "s023", "q"])
     @patch("builtins.print")
     def test_menu(self, output, prompt):
         songs = effects.assignment("data/songs.js")
@@ -259,3 +259,52 @@ class HistoryTests(unittest.TestCase):
             effects.run(list(self.songs.values()), 0, backend, 0, 0, saved)
         self.assertFalse(self.reload().library.favorites)
         self.assertEqual(backend.call_count, 2)
+
+    @patch("builtins.print")
+    @patch("builtins.input", side_effect=["1", "b", "9", "ja", "最瞎結婚理由", "4"])
+    def test_title_then_language(self, prompt, output):
+        songs = list(self.songs.values())
+        self.assertEqual(songs[effects.choose(songs)]["id"], "s104")
+        self.assertEqual(songs[effects.choose(songs)]["id"], "s029-yue")
+
+    @patch("builtins.print")
+    def test_cache(self, output):
+        songs = list(self.songs.values())[:2]
+        with patch.object(effects.Path, "home", return_value=self.path.parent):
+            self.assertEqual(effects.download(songs, {"s023"}, "favorites"), 0)
+            cache = effects.AudioCache()
+            first, second = [cache.target(s["audio"]) for s in songs]
+            self.assertTrue(first.exists())
+            self.assertFalse(second.exists())
+            first.write_bytes(b"broken")
+            self.assertEqual(effects.download(songs, set(), "all"), 0)
+            self.assertEqual(effects.checksum(first), first.stem)
+            self.assertTrue(second.exists())
+            with patch("builtins.input", side_effect=["n", "y", "y"]):
+                effects.manage_cache(songs, "clear")
+                self.assertTrue(first.exists())
+                effects.manage_cache(songs, "s023")
+                self.assertFalse(first.exists())
+                self.assertTrue(second.exists())
+                effects.manage_cache(songs, "clear")
+                self.assertFalse(second.exists())
+
+    @patch("builtins.print")
+    @patch("effects.urllib.request.urlopen")
+    def test_download_retry(self, request, output):
+        import io
+        import json
+        root = self.path.parent
+        root.mkdir()
+        data = b"test"
+        digest = effects.hashlib.sha256(data).hexdigest()
+        (root / "audio.json").write_text(json.dumps({"revision":"test","hashes":{"test.mp3":digest}}))
+        response = io.BytesIO(data)
+        response.headers = {}
+        request.side_effect = [OSError("offline"), response]
+        with patch("effects.ROOT", root), patch.object(effects.Path, "home", return_value=root):
+            with self.assertRaises(OSError):
+                effects.audio_path("test.mp3")
+            for _ in range(2):
+                self.assertEqual(effects.audio_path("test.mp3").read_bytes(), data)
+            self.assertEqual(request.call_count, 2)

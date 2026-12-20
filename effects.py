@@ -1,5 +1,9 @@
 """Terminal lyrics player for the Effects catalog."""
 import argparse
+import hashlib
+from http.client import HTTPException
+import tempfile
+import urllib.request
 import random
 from dataclasses import dataclass, field
 import os
@@ -20,35 +24,115 @@ def assignment(path):
     return json.loads(statement.split("=", 1)[1].removesuffix(";"))
 
 
+def checksum(path):
+    with path.open("rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(131072), b""):
+            digest.update(chunk)
+        return digest.hexdigest()
+
+
+class AudioCache:
+    def __init__(self):
+        self.folder = Path.home() / ".effects" / "audio"
+        manifest = ROOT / "audio.json"
+        self.manifest = json.loads(manifest.read_text(encoding="utf8")) if manifest.exists() else {}
+
+    def target(self, relative):
+        if self.manifest:
+            digest = self.manifest["hashes"][relative]
+        else:
+            digest = checksum(ROOT / relative)
+        return self.folder / f"{digest}.mp3"
+
+    def fetch(self, relative):
+        target = self.target(relative)
+        if target.is_file() and checksum(target) == target.stem:
+            return target, False
+        self.folder.mkdir(parents=True, exist_ok=True)
+        local = ROOT / relative
+        if local.is_file():
+            source = local.open("rb")
+            total = local.stat().st_size
+        else:
+            url = f'https://raw.githubusercontent.com/goldshoot0720/Effects/{self.manifest["revision"]}/{relative}'
+            print(f"下載 {relative}", flush=True)
+            source = urllib.request.urlopen(url, timeout=30)
+            total = int(source.headers.get("Content-Length") or 0)
+        temp = None
+        try:
+            with source, tempfile.NamedTemporaryFile(dir=self.folder, delete=False) as out:
+                temp = Path(out.name)
+                received = 0
+                digest = hashlib.sha256()
+                while chunk := source.read(131072):
+                    received += len(chunk)
+                    if received > 32 * 1024 * 1024:
+                        raise OSError("音檔超過大小限制")
+                    digest.update(chunk)
+                    out.write(chunk)
+                    if sys.stdout.isatty():
+                        percent = f"{received * 100 // total:3}%" if total else ""
+                        print(f"\r  {received / 1048576:.2f} MiB {percent}", end="", flush=True)
+            if digest.hexdigest() != target.stem:
+                raise OSError(f"{relative} 音檔驗證失敗")
+            temp.replace(target)
+            return target, True
+        finally:
+            if sys.stdout.isatty():
+                print()
+            if temp:
+                temp.unlink(missing_ok=True)
+
+
 def audio_path(relative):
     local = ROOT / relative
-    if local.is_file():
-        return local
-    import hashlib
-    import tempfile
-    import urllib.request
+    return local if local.is_file() else AudioCache().fetch(relative)[0]
 
-    manifest =  json.loads((ROOT / "audio.json").read_text(encoding="utf8"))
-    digest = manifest["hashes"][relative]
-    cache = Path.home() / ".effects" / "audio"
-    cache.mkdir(parents=True, exist_ok=True)
-    target = cache / f"{digest}.mp3"
-    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
-        return target
-    url = f'https://raw.githubusercontent.com/goldshoot0720/Effects/{manifest["revision"]}/{relative}'
-    print(f"正在下載 {relative} …", flush=True)
-    with urllib.request.urlopen(url, timeout=30) as response:
-        audio = response.read(32 * 1024 * 1024)
-    if hashlib.sha256(audio).hexdigest() != digest:
-        raise OSError(f"{relative} 音檔驗證失敗")
-    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as file:
-        temp = Path(file.name)
-        file.write(audio)
+
+def download(songs, favorites, scope):
+    cache = AudioCache()
+    selected = [s for s in songs if scope == "all" or s["id"] in favorites]
+    if not selected:
+        print("尚未收藏歌曲，請先用 F 收藏")
+        return 0
+    failed = added = 0
+    for i, song in enumerate(selected, 1):
+        print(f'[{i}/{len(selected)}] {song["id"]} {song["title"]}', flush=True)
+        try:
+            _, created = cache.fetch(song["audio"])
+            added += created
+            print("已儲存" if created else "已快取")
+        except (OSError, HTTPException) as exc:
+            print(f"失敗：{exc}", file=sys.stderr)
+            failed += 1
+    print(f"共 {len(selected)} 首，新增 {added}，已快取 {len(selected)-added-failed}，失敗 {failed}")
+    return failed
+
+
+def manage_cache(songs, action):
+    cache = AudioCache()
+    files = {}
+    for song in songs:
+        if action not in ("list", "clear") and action != song["id"]:
+            continue
+        path = cache.target(song["audio"])
+        if path.is_file():
+            files[path] = path.stat().st_size
+            if action == "list":
+                status = "可播放" if checksum(path) == path.stem else "損壞，請重新下載"
+                print(f'{song["id"]:10} {files[path]/1048576:.2f} MiB  {status}  {song["title"]}')
+    print(f"{cache.folder} · {len(files)} 個快取檔 · {sum(files.values())/1048576:.2f} MiB")
+    if action == "list" or not files:
+        return
     try:
-        temp.replace(target)
-    finally:
-        temp.unlink(missing_ok=True)
-    return target
+        answer = input(f"移除快取（{action}）？輸入 y 確認：")
+    except EOFError:
+        return
+    if answer.strip().lower() == "y":
+        for path in files:
+            path.unlink(missing_ok=True)
+        print(f"已移除 {len(files)} 個快取檔")
 
 
 def current(lines, seconds):
@@ -222,28 +306,56 @@ class Library:
         return "已收藏" if song_id in self.favorites else "已取消收藏"
 
 
+def choose_language(songs, versions, library, title):
+    if len(versions) == 1:
+        return versions[0]
+    print(f"\n選擇語言 · {title}")
+    choices = {}
+    for n, i in enumerate(versions, 1):
+        song = songs[i]
+        star = "★" if song["id"] in library.favorites else " "
+        print(f'{n}. {star} {LANGUAGES[song["lang"]]}  {song["id"]}')
+        choices[str(n)] = choices[song["lang"]] = i
+    while True:
+        value = input("語言編號或代碼（Enter 第一項，B 返回，Q 離開）> ").strip().lower()
+        if value in ("b", "q"):
+            return value
+        if (value or "1") in choices:
+            return choices[value or "1"]
+
+
 def choose(songs, library=None, history=None):
     library = library or Library()
     while True:
         indices = library.matches(songs)
         scope = "★ 我的最愛" if library.only else "曲庫"
-        print(f"\n{scope} · {LANGUAGES[library.lang]} · {len(indices)} 首  搜尋：{library.query or '全部'}")
+        titles = {s["baseId"]: s["title"] for s in songs if s["lang"] == "zh"}
+        groups = {}
         choices = {}
-        for number, i in enumerate(indices, 1):
-            song = songs[i]
-            star = "★" if song["id"] in library.favorites else " "
-            print(f'{number:2}. {star} {song["id"]:10} {song["lang"]:4} {song["title"]}')
-            choices[str(number)] = choices[song["id"]] = i
+        for i in indices:
+            groups.setdefault(songs[i]["baseId"], []).append(i)
+            choices[songs[i]["id"]] = [i]
+        print(f"\n{scope} · {len(groups)} 首 · {len(indices)} 個版本  搜尋：{library.query or '全部'}")
+        for number, (base, versions) in enumerate(groups.items(), 1):
+            title = titles.get(base, songs[versions[0]]["title"])
+            star = "★" if any(songs[i]["id"] in library.favorites for i in versions) else " "
+            print(f'{number:2}. {star} {title}')
+            choices[str(number)] = choices[title.casefold()] = versions
         if not indices:
             print("沒有符合的歌曲，輸入 C 清除篩選")
+        print("D 下載全部   DF 下載收藏   K 快取清單   K ID 移除快取   K clear 清空")
         print("/關鍵字 搜尋   L zh/en/ja/yue/all 語言   F 編號 收藏或取消   F 只看收藏／返回   C 清除")
         try:
-            value = input("編號或 ID 播放，Enter 預設，Q 離開 > ").strip().casefold()
+            value = input("選擇歌名或編號，Enter 預設，Q 離開 > ").strip().casefold()
         except EOFError:
             return None
         if value == "q":
             return None
-        if value.startswith("/"):
+        if value in ("d", "df"):
+            download(songs, library.favorites, "all" if value == "d" else "favorites")
+        elif value == "k" or value.startswith("k "):
+            manage_cache(songs, value[2:].strip() or "list")
+        elif value.startswith("/"):
             library.query = value[1:].strip()
         elif value == "c":
             library.only, library.lang, library.query = False, "all", ""
@@ -251,17 +363,32 @@ def choose(songs, library=None, history=None):
             library.only = not library.only
         elif value.startswith("l ") and value[2:].strip() in LANGUAGES:
             library.lang = value[2:].strip()
-        elif value.startswith("f ") and value[2:].strip() in choices:
-            song_id = songs[choices[value[2:].strip()]]["id"]
+        else:
+            favorite = value.startswith("f ")
+            key = value[2:].strip() if favorite else value
+            if not key and groups:
+                key = "1"
+                if len(indices) == len(songs) and "s102" in groups:
+                    key = titles["s102"].casefold()
+            versions = choices.get(key)
+            if not versions:
+                print("請輸入目前清單中的編號、歌名、ID 或指令")
+                continue
+            base = songs[versions[0]]["baseId"]
+            try:
+                chosen = choose_language(songs, versions, library, titles.get(base, base))
+            except EOFError:
+                return None
+            if chosen == "q":
+                return None
+            if chosen == "b":
+                continue
+            if not favorite:
+                return chosen
+            song_id = songs[chosen]["id"]
             print(library.toggle(song_id), song_id)
             if history:
                 history.save()
-        elif value in choices:
-            return choices[value]
-        elif not value and indices:
-            return choices.get("s102", indices[0]) if len(indices) == len(songs) else indices[0]
-        else:
-            print("請輸入目前清單中的編號、ID 或指令")
 
 
 @contextmanager
@@ -568,13 +695,27 @@ def main():
     songs = {song["id"]: song for song in assignment("data/songs.js")}
     parser = argparse.ArgumentParser(description="鋒兄宇宙 · 同步歌詞")
     parser.add_argument("song", nargs="?", help="歌曲 ID，省略時互動選歌")
-    parser.add_argument("--list", action="store_true", help="列出所有版本")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--download", choices=["all", "favorites"], help="離線下載全部或收藏")
+    actions.add_argument("--cache", metavar="list|clear|ID", help="查看、清空或移除指定歌曲快取")
+    actions.add_argument("--list", action="store_true", help="列出所有版本")
     parser.add_argument("--start", type=float, help="起播秒數")
     parser.add_argument("--offset", type=int, default=0, help="歌詞提前毫秒數，負值延後")
     args = parser.parse_args()
     if args.list:
         for key, song in songs.items():
             print(f'{key:10} {song["lang"]:4} {song["title"]}')
+        return
+    history = History(Path.home() / ".effects" / "playback.json")
+    history.load(songs)
+    if args.download:
+        if download(songs.values(), history.library.favorites, args.download):
+            sys.exit(1)
+        return
+    if args.cache:
+        if args.cache not in ("list", "clear") and args.cache not in songs:
+            parser.error("請指定 list、clear 或歌曲 ID")
+        manage_cache(songs.values(), args.cache)
         return
     selected = args.song
     if selected is None and not sys.stdin.isatty():
@@ -584,8 +725,6 @@ def main():
     backend = {"darwin": MacPlayer, "win32": WindowsPlayer}.get(sys.platform)
     if not backend:
         parser.error("播放支援 macOS 和 Windows")
-    history = History(Path.home() / ".effects" / "playback.json")
-    history.load(songs)
     start = args.start
     if selected is None and start is None and history.song:
         selected, start = history.prompt(songs)
@@ -603,5 +742,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print()
-    except OSError as exc:
+    except (OSError, HTTPException) as exc:
         sys.exit(str(exc))

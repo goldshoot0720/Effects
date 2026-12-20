@@ -181,7 +181,7 @@ pwsh scripts/build-release.ps1 -Version 2.0.0
 從本機專案根目錄安裝（macOS）：
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.0.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.1.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -189,19 +189,33 @@ effects
 Windows CMD 和 PowerShell 使用 npm 預設全域目錄，請確認該目錄已加入 PATH。PowerShell 可用 `effects.cmd` 啟動。
 
 ```bat
-npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.0.0.tgz
+npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.1.0.tgz
 effects.cmd
 ```
 
 安裝包推送至 GitHub main 分支後，macOS 可直接使用以下指令。Windows 可將上述本機檔案路徑換成同一個網址。
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.0.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.1.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
 
 維護者可用 `python3 cli/build.py` 重建安裝包。音檔需先提交，並確保該提交在 GitHub 可讀取。
+
+### 離線下載與音樂快取
+
+在選歌畫面輸入下列快捷指令，或直接在終端機執行。Windows 可將 `effects` 替換為 `effects.cmd`。
+
+| 選歌畫面 | 終端機 | 操作 |
+| --- | --- | --- |
+| D | `effects --download all` | 下載全部 36 個版本，約 147 MiB |
+| DF | `effects --download favorites` | 只下載已收藏的語言版本 |
+| K | `effects --cache list` | 列出快取、大小、路徑與完整性 |
+| K s102 | `effects --cache s102` | 移除指定版本的快取 |
+| K clear | `effects --cache clear` | 清空當前曲庫的音樂快取 |
+
+下載顯示曲目進度、已傳輸容量和伺服器提供大小時的百分比。按 Ctrl+C 可中止，重新執行時跳過已驗證的完整檔案，未完成或損壞的音檔會重新下載。只下載收藏後，離線播放時請用 F 切換到收藏清單。移除前須輸入 y 確認，不影響播放記錄、收藏或專案原始音檔。直接從原始碼執行時會用本機音檔建立相同快取。
 
 ### 直接執行 Python
 
@@ -211,7 +225,7 @@ effects
 | 操作 | macOS 終端機 | Windows CMD 與 PowerShell |
 | --- | --- | --- |
 | 查詢曲目 ID | `python3 effects.py --list` | `py -3 effects.py --list` |
-| 互動選歌（Enter 預設 s102） | `python3 effects.py` | `py -3 effects.py` |
+| 互動選歌（兩次 Enter 預設 s102） | `python3 effects.py` | `py -3 effects.py` |
 | 英文版從第 12 秒開始 | `python3 effects.py s103 --start 12` | `py -3 effects.py s103 --start 12` |
 | 日文版歌詞延後 200 毫秒 | `python3 effects.py s104 --offset -200` | `py -3 effects.py s104 --offset -200` |
 
@@ -252,6 +266,8 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 播放時每 5 秒自動儲存，暫停、跳轉、調整音量、切換模式、返回選單及正常退出時也會儲存。記錄位於 macOS 的 `~/.effects/playback.json` 或 Windows 的 `%USERPROFILE%\.effects\playback.json`。關閉程式後刪除該檔即可重設。
 
 ### 搜尋、語言與我的最愛
+
+選歌畫面先列出 9 個歌名。輸入編號或完整歌名後，再選中文、英文、日文或粵語，輸入 B 可返回。若只有一個符合的版本，或直接輸入版本 ID，會跳過語言選單。按兩次 Enter 預設播放 s102。
 
 在選歌畫面輸入指令後按 Enter。可疊加搜尋、語言與收藏條件，編號依當前結果重新排列。播放中按 M 回到選歌。
 
