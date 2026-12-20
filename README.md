@@ -181,7 +181,7 @@ pwsh scripts/build-release.ps1 -Version 2.0.0
 從本機專案根目錄安裝（macOS）：
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.2.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.3.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -189,14 +189,14 @@ effects
 Windows CMD 和 PowerShell 使用 npm 預設全域目錄，請確認該目錄已加入 PATH。PowerShell 可用 `effects.cmd` 啟動。
 
 ```bat
-npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.2.0.tgz
+npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.3.0.tgz
 effects.cmd
 ```
 
 安裝包推送至 GitHub main 分支後，macOS 可直接使用以下指令。Windows 可將上述本機檔案路徑換成同一個網址。
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.2.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.3.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -269,7 +269,13 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 
 選歌畫面先列出 9 個歌名。輸入編號或完整歌名後，再選中文、英文、日文或粵語，輸入 B 可返回。若只有一個符合的版本，或直接輸入版本 ID，會跳過語言選單。首次使用按兩次 Enter 預設播放 s102。
 
-上一首、下一首、全部循環和隨機播放都只使用所選語言，並保留搜尋與收藏限制。播放畫面顯示語言和可播首數。重新啟動後，語言選單按 Enter 沿用上次播放的語言。若該語言不在清單中，預設選第一個可用版本。要切換語言，按 M 返回選歌，若有語言篩選可先輸入 L all。
+上一首、下一首、全部循環和隨機播放都只使用所選語言，並保留搜尋與收藏限制。播放畫面顯示語言和可播首數。重新啟動後，語言選單按 Enter 沿用上次播放的語言。若該語言不在清單中，預設選第一個可用版本。
+
+### 播放中切換語言（1.3.0）
+
+播放或暫停時直接按 `1` 中文、`2` 英文、`3` 日文、`4` 粵語，不需按 Enter。播放器會切換同一首歌的音源和歌詞，保留暫停狀態、音量與播放模式，並記住新語言。後續切歌與循環會使用新語言。
+
+播放器依歌詞行序比例和句內進度估算切換位置，再依新版音源時間碼同步字幕。不同版本編排可能有落差。首次切換可能需要下載，下載失敗會回到原版本。切換到未收藏的版本會離開收藏清單；搜尋條件若排除新版本也會清除。
 
 在選歌畫面輸入指令後按 Enter。可疊加搜尋、語言與收藏條件，編號依當前結果重新排列。播放中按 M 回到選歌。
 

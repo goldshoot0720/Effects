@@ -569,14 +569,51 @@ def frame(title, lines, pos, duration, offset, paused, width, playback=None):
         else:
             text = "    " + text
         rows.extend([text, ""])
-    rows.append("空白 暫停／繼續   ↑ P 上一首   ↓ N 下一首\n← A 倒轉 5 秒   → D 快轉 5 秒   M 選歌   Q 離開\n+ / - 音量   V 靜音   R 播放模式   F 收藏／取消")
+    rows.append("空白 暫停／繼續   ↑ P 上一首   ↓ N 下一首\n← A 倒轉 5 秒   → D 快轉 5 秒   M 選歌   Q 離開\n+ / - 音量   V 靜音   R 播放模式   F 收藏／取消\n切換語言   1 中文   2 英文   3 日文   4 粵語")
     return "\033[H" + "\033[K\n".join("\n".join(rows).split("\n")) + "\033[J"
 
 
-def display(player, lines, offset, duration, read, title=None, playback=None, history=None, library=None, song_id=None):
+LANGUAGE_KEYS = {"1": "zh", "2": "en", "3": "ja", "4": "yue"}
+
+
+@dataclass
+class LanguageSwitch:
+    language: str
+    position: float
+    paused: bool
+
+
+def translate_position(pos, source, duration, target, new_duration):
+    """Map vocal progress separately from intro, instrumental gaps and outro."""
+    def end(line):
+        return line["t"] + line["d"]
+
+    def scale(a, b, c, d):
+        return c + (d - c) * max(0, min(1, (pos - a) / max(b - a, .001)))
+
+    if not source or not target:
+        result = pos * new_duration / duration
+    elif pos < source[0]["t"]:
+        result = scale(0, source[0]["t"], 0, target[0]["t"])
+    elif pos >= end(source[-1]):
+        result = scale(end(source[-1]), duration, end(target[-1]), new_duration)
+    else:
+        i = max(n for n, line in enumerate(source) if line["t"] <= pos)
+        j = round(i * (len(target) - 1) / max(1, len(source) - 1))
+        if pos < end(source[i]):
+            result = scale(source[i]["t"], end(source[i]), target[j]["t"], end(target[j]))
+        else:
+            next_j = round((i + 1) * (len(target) - 1) / (len(source) - 1))
+            result = end(target[j]) if next_j == j else scale(
+                end(source[i]), source[i + 1]["t"], end(target[j]), target[next_j]["t"])
+    return max(0, min(result, new_duration - .1))
+
+
+def display(player, lines, offset, duration, read, title=None, playback=None, history=None, library=None, song_id=None, paused_at=None):
     checkpoint = time.monotonic()
     playback = playback or Playback()
-    paused = False
+    paused = paused_at is not None
+    pos = paused_at
     previous = None
     while True:
         if not paused:
@@ -588,6 +625,10 @@ def display(player, lines, offset, duration, read, title=None, playback=None, hi
                     print("播放完畢")
                 return
         key = read()
+        if key in LANGUAGE_KEYS and library and LANGUAGE_KEYS[key] != library.preferred:
+            if history:
+                history.position = pos
+            return LanguageSwitch(LANGUAGE_KEYS[key], pos, paused)
         if key in ("q", "m", "p", "n"):
             if history:
                 history.position = pos
@@ -650,6 +691,9 @@ def display(player, lines, offset, duration, read, title=None, playback=None, hi
 def run(songs, index, backend, start, offset, history=None):
     playback = history.playback if history else Playback()
     library = history.library if history else Library()
+    paused_at = None
+    prepared = None
+    notice = ""
     while True:
         if index is None:
             index = choose(songs, library, history)
@@ -664,13 +708,18 @@ def run(songs, index, backend, start, offset, history=None):
         title = f'{song["title"]} · {song["id"]} · {LANGUAGES[language]} ({len(queue)} 首)'
         if library.only:
             title += " · 我的最愛"
-        player = backend(audio_path(song["audio"]))
+        if notice:
+            title += " · " + notice
+            notice = ""
+        player = backend(prepared or audio_path(song["audio"]))
+        prepared = None
         try:
             with keyboard() as read, screen() as live:
                 if not live:
                     print(title, playback.status(), flush=True)
                 player.set_volume(playback.level)
-                player.play(start)
+                if paused_at is None:
+                    player.play(start)
                 library.preferred = language
                 if history:
                     history.resume_only = library.only
@@ -678,12 +727,39 @@ def run(songs, index, backend, start, offset, history=None):
                     history.save()
                 try:
                     action = display(player, lines, offset, song["dur"], read,
-                                     title if live else None, playback, history, library, song["id"])
+                                     title if live else None, playback, history, library, song["id"], paused_at)
                 finally:
                     if history:
                         history.save()
         finally:
             player.close()
+        if isinstance(action, LanguageSwitch):
+            target = next((i for i, item in enumerate(songs)
+                           if item["baseId"] == song["baseId"] and item["lang"] == action.language), None)
+            start = action.position
+            if target is None:
+                notice = "沒有此語言版本"
+            else:
+                version = songs[target]
+                try:
+                    prepared = audio_path(version["audio"])
+                except (OSError, HTTPException):
+                    notice = "無法載入新音檔，已返回原語言"
+                else:
+                    translated = assignment(version["src"])["lines"]
+                    start = translate_position(start, lines, song["dur"], translated, version["dur"])
+                    index = target
+                    playback.order.clear()
+                    if library.lang != "all":
+                        library.lang = action.language
+                    if library.only and version["id"] not in library.favorites:
+                        library.only = False
+                        notice = "已離開我的最愛"
+                    if index not in library.matches(songs):
+                        library.query = ""
+            paused_at = start if action.paused else None
+            continue
+        paused_at = None
         if action == "q":
             return
         start = 0

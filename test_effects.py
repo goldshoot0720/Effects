@@ -336,3 +336,57 @@ class HistoryTests(unittest.TestCase):
         self.path.parent.mkdir()
         self.path.write_text('{"song":"s105"}', encoding="utf8")
         self.assertEqual(self.reload().library.preferred, "yue")
+
+    def test_switch_timing(self):
+        data = {s["id"]: effects.assignment(s["src"])["lines"] for s in self.songs.values()}
+        for src in self.songs.values():
+            for dst in self.songs.values():
+                if src["baseId"] != dst["baseId"]:
+                    continue
+                a, b = data[src["id"]], data[dst["id"]]
+                for i, line in enumerate(a):
+                    pos = line["t"] + line["d"] / 2
+                    mapped = effects.translate_position(pos, a, src["dur"], b, dst["dur"])
+                    j = round(i * (len(b)-1) / (len(a)-1))
+                    self.assertIs(effects.current(b, mapped), b[j], (src["id"], dst["id"], i))
+
+    @patch("effects.time.sleep")
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_switch_paused(self, output, keyboard, sleep):
+        songs = list(self.songs.values())
+        backend = Mock()
+        backend.return_value.position.return_value = 12
+        backend.return_value.elapsed_seconds.return_value = 12
+        keyboard.return_value.__enter__.return_value = iter([" ", "2", None, "q"]).__next__
+        effects.run(songs, 0, backend, 0, 0, self.reload())
+        backend.return_value.play.assert_called_once_with(0)
+        saved = self.reload()
+        self.assertEqual((saved.song, saved.library.preferred), ("s023-en", "en"))
+        lines = effects.assignment(self.songs[saved.song]["src"])["lines"]
+        self.assertIn(effects.current(lines, saved.position)["text"], str(output.call_args_list))
+
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_switch_queue(self, output, keyboard):
+        history = self.reload()
+        history.library.lang = "zh"
+        backend = Mock()
+        backend.return_value.position.return_value = 12
+        keyboard.return_value.__enter__.return_value = iter("2341" + "3nq").__next__
+        songs = list(self.songs.values())
+        effects.run(songs, 32, backend, 0, 0, history)
+        self.assertEqual([c.args[0].stem for c in backend.call_args_list],
+                         ["s102", "s103", "s104", "s105", "s102", "s104", "s023-ja"])
+        self.assertEqual(self.reload().library.preferred, "ja")
+
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_switch_offline(self, output, keyboard):
+        backend = Mock()
+        backend.return_value.position.return_value = 12
+        keyboard.return_value.__enter__.return_value = iter("2q").__next__
+        with patch("effects.audio_path", side_effect=["original", OSError(), "original"]):
+            effects.run(list(self.songs.values()), 0, backend, 0, 0, self.reload())
+        backend.return_value.play.assert_called_with(12)
+        self.assertEqual(self.reload().song, "s023")
