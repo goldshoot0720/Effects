@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import sys
 import time
+import unicodedata
 
 ROOT = Path(__file__).resolve().parent
 
@@ -22,6 +23,17 @@ def assignment(path):
     # Generated JS ends with a JSON assignment. Never execute the script.
     statement = (ROOT / path).read_text(encoding="utf8").strip().splitlines()[-1]
     return json.loads(statement.split("=", 1)[1].removesuffix(";"))
+
+
+def song_lines(song):
+    lines = assignment(song["src"])["lines"]
+    if song["lang"] == "yue":
+        # Match the Cantonese wording, not the Mandarin recording's cue order.
+        translations = json.loads((ROOT / "data/cli_yue_zh.json").read_text(encoding="utf8"))
+        for line in lines:
+            if line["text"] in translations:
+                line["translation"] = translations[line["text"]]
+    return lines
 
 
 def checksum(path):
@@ -431,6 +443,7 @@ def clock(seconds):
 
 
 MODES = ("單次播放", "單曲循環", "全部循環", "隨機播放")
+LYRIC_MODES = {"both": "雙語", "original": "原文", "zh": "繁體中文"}
 
 
 @dataclass
@@ -439,16 +452,33 @@ class Playback:
     muted: bool = False
     mode: str = MODES[0]
     order: list = field(default_factory=list)
+    lyric_mode: str = "both"
 
     @property
     def level(self):
         return 0 if self.muted else self.volume
 
-    def status(self):
+    def status(self, translated=True, compact=False):
         volume = f"靜音（原 {self.volume}%）" if self.muted else f"{self.volume}%"
-        return f"音量 {volume}    模式 {self.mode}"
+        lyrics = LYRIC_MODES[self.lyric_mode] if translated else "原文"
+        if compact:
+            return f"{'L ' if translated else ''}{lyrics}  {self.mode}  {'靜音' if self.muted else ''}{self.volume}%"
+        return f"音量 {volume}    模式 {self.mode}    歌詞 {lyrics}"
+
+    def lyric_rows(self, line):
+        original = line["text"]
+        translation = line.get("translation")
+        if self.lyric_mode == "original" or not translation or translation == original:
+            return (original,)
+        if self.lyric_mode == "zh":
+            return (translation,)
+        return original, translation
 
     def control(self, key, player):
+        if key == "l":
+            modes = tuple(LYRIC_MODES)
+            self.lyric_mode = modes[(modes.index(self.lyric_mode) + 1) % len(modes)]
+            return
         if key == "r":
             self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
             self.order.clear()
@@ -513,6 +543,9 @@ class History:
         self.playback.muted = data.get("muted") is True
         if data.get("mode") in MODES:
             self.playback.mode = data["mode"]
+        lyric_mode = data.get("lyric_mode")
+        if isinstance(lyric_mode, str) and lyric_mode in LYRIC_MODES:
+            self.playback.lyric_mode = lyric_mode
         song = data.get("song")
         if isinstance(song, str) and song in songs and (not self.resume_only or song in self.library.favorites):
             self.song = song
@@ -527,7 +560,7 @@ class History:
             return
         data = dict(language=self.library.preferred, favorites=sorted(self.library.favorites), favorites_only=self.resume_only,
                     song=self.song, position=self.position, volume=self.playback.volume,
-                    muted=self.playback.muted, mode=self.playback.mode)
+                    muted=self.playback.muted, mode=self.playback.mode, lyric_mode=self.playback.lyric_mode)
         temp = self.path.with_suffix(f".{os.getpid()}.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -540,7 +573,7 @@ class History:
     def prompt(self, songs):
         song = songs[self.song]
         print(f'上次播放：{song["title"]} · {self.song}  '
-              f'{clock(self.position)} / {clock(song["dur"])}  {self.playback.status()}')
+              f'{clock(self.position)} / {clock(song["dur"])}  {self.playback.status(song["lang"] != "zh")}')
         while True:
             try:
                 key = input("Enter 繼續播放 / B 從頭播放 / M 選歌 / Q 離開 > ").strip().lower()
@@ -553,24 +586,109 @@ class History:
                 return (None if key == "m" else "q"), 0
 
 
-def frame(title, lines, pos, duration, offset, paused, width, playback=None):
+def wrap_cells(text, limit):
+    """Wrap CJK by terminal cells, keeping Latin words together where possible."""
+    rows = []
+    while text:
+        used = space = 0
+        for i, char in enumerate(text):
+            if char.isspace():
+                space = i
+            if not unicodedata.combining(char):
+                used += 2 if unicodedata.east_asian_width(char) in "WF" else 1
+            if used > limit:
+                cut = space if space and char.isascii() else max(1, i)
+                rows.append(text[:cut].rstrip())
+                text = text[cut:].lstrip()
+                break
+        else:
+            rows.append(text)
+            break
+    return rows or [""]
+
+
+def single_row(text, width):
+    if width < 2:
+        return "…"
+    parts = wrap_cells(text, width)
+    if len(parts) == 1:
+        return parts[0]
+    return wrap_cells(text, width - 1)[0] + "…"
+
+
+def playback_controls(width, available, translated):
+    if not available:
+        return []
+    if width >= 59 and available >= 4:
+        return [
+            "空白 暫停／繼續   ↑ P 上一首   ↓ N 下一首",
+            "← A 倒轉 5 秒   → D 快轉 5 秒   M 選歌   Q 離開",
+            "+ / - 音量   V 靜音   R 播放模式   F 收藏／取消",
+            "切換語言   1 中文   2 英文   3 日文   4 粵語" + ("   L 切換歌詞" if translated else ""),
+        ]
+    if width >= 41 and available >= 3:
+        return [
+            "空白 暫停／繼續   ↑↓ 切歌   ←→ 5 秒",
+            "+/- 音量   V 靜音   R 模式   F 收藏",
+            ("L 歌詞   " if translated else "") + "1–4 語言   M 選歌   Q 離開",
+        ]
+    hint = "1–4 語言  空白 暫停  Q 離開" if width >= 29 else "1–4 語言  Q 離開"
+    if translated and width >= 37:
+        hint = "L 歌詞  " + hint
+    return [single_row(hint, width - 1)]
+
+
+def frame(title, lines, pos, duration, offset, paused, width, playback=None, height=24):
+    playback = playback or Playback()
+    translated = any(line.get("translation") for line in lines)
     pos = min(duration, max(0, pos))
-    size = max(4, min(56, width - 24))
+    # Leave the last column free so consoles with automatic wrapping don't scroll.
+    columns = max(1, width - 1)
+    if width < 8:
+        return "\033[H" + single_row("放大視窗", columns) + "\033[J"
+    size = max(0, min(56, width - 24))
     filled = int(size * pos / duration)
     bar = "█" * filled + "─" * (size - filled)
     state = "暫停" if paused else "播放"
-    rows = [title, (playback or Playback()).status(), f"{state}  {clock(pos)} [{bar}] {clock(duration)}", ""]
+    progress = f"{state}  {clock(pos)} [{bar}] {clock(duration)}" if size else f"{state} {clock(pos)}/{clock(duration)}"
+    status = playback.status(translated, compact=width < 56)
+    header = [single_row(row, columns) for row in (title, status, progress)]
+    bilingual = translated and playback.lyric_mode == "both"
+    marker = "  ▶ " if width >= 36 else "▶ "
+    indent = " " * len(marker)
+    blocks = []
     for i, line in enumerate(neighbors(lines, pos + offset)):
-        text = line["text"] if line else ("♫" if i == 1 else "")
-        if line and line.get("translation"):
-            text += "\n    " + line["translation"]
+        placeholder = "♫" if i == 1 else ""
+        words = playback.lyric_rows(line) if line else (placeholder,)
+        block = [indent + row for word in words for row in wrap_cells(word, columns - len(indent))]
         if i == 1:
-            text = "\033[1;96m  ▶ " + text + "\033[0m"
-        else:
-            text = "    " + text
-        rows.extend([text, ""])
-    rows.append("空白 暫停／繼續   ↑ P 上一首   ↓ N 下一首\n← A 倒轉 5 秒   → D 快轉 5 秒   M 選歌   Q 離開\n+ / - 音量   V 靜音   R 播放模式   F 收藏／取消\n切換語言   1 中文   2 英文   3 日文   4 粵語")
-    return "\033[H" + "\033[K\n".join("\n".join(rows).split("\n")) + "\033[J"
+            block[0] = "\033[1;96m" + marker + block[0][len(indent):]
+            block[-1] += "\033[0m"
+        # Keep the current lyric in place during gaps and identical translations.
+        if bilingual and len(block) == 1:
+            block.append("")
+        blocks.append(block)
+
+    available = height - len(header) - sum(map(len, blocks))
+    if available < 0:
+        # Drop the adjacent cues before dropping the current translation.
+        blocks = [blocks[1]]
+        space = height - len(blocks[0])
+        if space < 1:
+            return "\033[H" + single_row("請放大終端機視窗", columns) + "\033[J"
+        if space == 1:
+            label = LYRIC_MODES[playback.lyric_mode] if translated else "原文"
+            header = [single_row(f"{'L ' if translated else ''}{label}  {state} {clock(pos)}", columns)]
+        elif space == 2:
+            header = header[1:]
+        available = space - len(header)
+    controls = playback_controls(width, available, translated)
+    gap = [""] if available >= len(controls) + len(blocks) + 1 else []
+    rows = header + gap
+    for block in blocks:
+        rows.extend(block + gap)
+    rows.extend(controls)
+    return "\033[H" + "\033[K\n".join(rows) + "\033[J"
 
 
 LANGUAGE_KEYS = {"1": "zh", "2": "en", "3": "ja", "4": "yue"}
@@ -612,6 +730,7 @@ def translate_position(pos, source, duration, target, new_duration):
 def display(player, lines, offset, duration, read, title=None, playback=None, history=None, library=None, song_id=None, paused_at=None):
     checkpoint = time.monotonic()
     playback = playback or Playback()
+    translated = any(line.get("translation") for line in lines)
     paused = paused_at is not None
     pos = paused_at
     previous = None
@@ -642,10 +761,12 @@ def display(player, lines, offset, duration, read, title=None, playback=None, hi
                 if history:
                     history.position = pos
                 return "m"
-        elif key in ("+", "=", "-", "v", "r"):
+        elif key in ("+", "=", "-", "v", "r") or (key == "l" and translated):
             playback.control(key, player)
+            if key == "l":
+                previous = None
             if title is None:
-                print(playback.status(), flush=True)
+                print(playback.status(translated), flush=True)
         elif key == " ":
             if paused:
                 player.play(pos)
@@ -667,9 +788,9 @@ def display(player, lines, offset, duration, read, title=None, playback=None, hi
                 checkpoint = now
 
         if title is not None:
-            width = shutil.get_terminal_size().columns
+            width, height = shutil.get_terminal_size()
             marker = "★ " if library and song_id in library.favorites else ""
-            view = frame(marker + title, lines, pos, duration, offset, paused, width, playback)
+            view = frame(marker + title, lines, pos, duration, offset, paused, width, playback, height)
             if view != previous:
                 print(view, end="", flush=True)
                 previous = view
@@ -679,11 +800,9 @@ def display(player, lines, offset, duration, read, title=None, playback=None, hi
         line = current(lines, pos + offset)
         if (line, paused) != previous:
             minutes, seconds = divmod(int(pos), 60)
-            words = line["text"] if line else "♫"
+            words = "\n        ".join(playback.lyric_rows(line)) if line else "♫"
             state = "暫停 " if paused else ""
             print(f"[{minutes:02}:{seconds:02}] {state}{words}", flush=True)
-            if line and line.get("translation"):
-                print("        " + line["translation"], flush=True)
             previous = (line, paused)
         time.sleep(0.025)
 
@@ -704,19 +823,20 @@ def run(songs, index, backend, start, offset, history=None):
         queue = [i for i in library.matches(songs) if songs[i]["lang"] == language]
         if not 0 <= start < song["dur"]:
             raise ValueError(f'起播秒數須介於 0 到 {song["dur"]} 之間')
-        lines = assignment(song["src"])["lines"]
-        title = f'{song["title"]} · {song["id"]} · {LANGUAGES[language]} ({len(queue)} 首)'
+        lines = song_lines(song)
+        title = f'{song["id"]} · {LANGUAGES[language]} ({len(queue)} 首)'
         if library.only:
             title += " · 我的最愛"
         if notice:
-            title += " · " + notice
+            title = notice + " · " + title
             notice = ""
+        title += " · " + song["title"]
         player = backend(prepared or audio_path(song["audio"]))
         prepared = None
         try:
             with keyboard() as read, screen() as live:
                 if not live:
-                    print(title, playback.status(), flush=True)
+                    print(title, playback.status(language != "zh"), flush=True)
                 player.set_volume(playback.level)
                 if paused_at is None:
                     player.play(start)
@@ -786,6 +906,7 @@ def main():
     actions.add_argument("--list", action="store_true", help="列出所有版本")
     parser.add_argument("--start", type=float, help="起播秒數")
     parser.add_argument("--offset", type=int, default=0, help="歌詞提前毫秒數，負值延後")
+    parser.add_argument("--lyrics", choices=LYRIC_MODES, help="歌詞顯示：both 雙語、original 原文、zh 繁體中文")
     args = parser.parse_args()
     if args.list:
         for key, song in songs.items():
@@ -793,6 +914,8 @@ def main():
         return
     history = History(Path.home() / ".effects" / "playback.json")
     history.load(songs)
+    if args.lyrics:
+        history.playback.lyric_mode = args.lyrics
     if args.download:
         if download(songs.values(), history.library.favorites, args.download):
             sys.exit(1)

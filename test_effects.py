@@ -1,3 +1,5 @@
+import re
+import unicodedata
 import unittest
 from unittest.mock import Mock, patch, call
 
@@ -148,6 +150,91 @@ class PlayerTests(unittest.TestCase):
         player.command = Mock()
         player.set_volume(35)
         player.command.assert_called_once_with("setaudio effects volume to 350")
+
+
+class LyricsTests(unittest.TestCase):
+    def test_catalog_translations_and_timing(self):
+        for song in effects.assignment("data/songs.js"):
+            with self.subTest(song=song["id"]):
+                lines = effects.song_lines(song)
+                source = effects.assignment(song["src"])["lines"]
+                self.assertEqual(len(lines), len(source))
+                for original, line in zip(source, lines):
+                    for field in ("text", "t", "d"):
+                        self.assertEqual(line[field], original[field])
+                    if song["lang"] == "zh":
+                        self.assertNotIn("translation", line)
+                    else:
+                        self.assertRegex(line["translation"], r"[一-鿿]")
+
+    def test_three_cues_in_each_mode(self):
+        lines = [dict(t=i, d=1, text=f"source{i}", translation=f"譯文{i}") for i in range(3)]
+        for mode, label in effects.LYRIC_MODES.items():
+            view = effects.frame("Song", lines, 1.3, 3, 0, False, 80,
+                                 effects.Playback(lyric_mode=mode))
+            self.assertIn("歌詞 " + label, view)
+            self.assertIn("L 切換歌詞", view)
+            for line in lines:
+                self.assertEqual(line["text"] in view, mode != "zh")
+                self.assertEqual(line["translation"] in view, mode != "original")
+            self.assertIn("▶ 譯文1" if mode == "zh" else "▶ source1", view)
+
+    def test_identical_lyrics_and_gaps(self):
+        lines = [dict(t=1, d=1, text="相同", translation="相同"),
+                 dict(t=3, d=1, text="唔該", translation="謝謝")]
+        views = [effects.frame("Song", lines, t, 5, 0, False, 80) for t in range(5)]
+        self.assertEqual({v.split("▶")[0].count("\n") for v in views}, {7})
+        self.assertEqual(views[1].count("相同"), 1)
+        self.assertIn("▶ ♫", views[2])
+
+    def test_narrow_terminal_keeps_active_bilingual_lyrics(self):
+        lines = [
+            dict(t=0, d=1, text="Before", translation="上一句"),
+            dict(t=1, d=1, text="Lucky cat Bu Bu brings you blessings today",
+                 translation="招財喵布布今日為你送上祝福"),
+            dict(t=2, d=1, text="After", translation="下一句"),
+        ]
+        title = "統一發票頭獎得主鋒兄威力彩頭獎得主塗哥（英文歌詞） · s103 · 英文 (9 首)"
+        for width, height in [(80, 24), (48, 16), (40, 12), (32, 8)]:
+            with self.subTest(size=(width, height)):
+                view = effects.frame(title, lines, 1.5, 126, 0, False, width,
+                                     effects.Playback(muted=True), height=height)
+                plain = re.sub(r"\033\[[0-9;]*[A-Za-z]", "", view)
+                self.assertLessEqual(len(plain.splitlines()), height)
+                for row in plain.splitlines():
+                    cells = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
+                                for c in row)
+                    self.assertLess(cells, width, row)
+                current = view.split("▶ ")[1].split("\033[0m")[0].replace("\033[K", "")
+                self.assertEqual(" ".join(current.split()), lines[1]["text"] + " " + lines[1]["translation"])
+                self.assertIn("雙語", plain)
+                if height >= 12:
+                    self.assertIn("上一句", plain)
+                    self.assertIn("下一句", plain)
+
+    def test_compact_window_keeps_long_japanese_and_chinese_cue(self):
+        song = next(s for s in effects.assignment("data/songs.js") if s["id"] == "s024-ja")
+        lines = effects.song_lines(song)
+        cue = max(lines, key=lambda line: len(line["text"]))
+        view = effects.frame(song["title"], lines, cue["t"], song["dur"], 0, True, 24, height=8)
+        self.assertLessEqual(len(view.splitlines()), 8)
+        current = view.split("▶ ")[1].split("\033[0m")[0].replace("\033[K", "")
+        expected = cue["text"] + cue["translation"]
+        self.assertEqual("".join(current.split()), "".join(expected.split()))
+        self.assertIn("雙語", view)
+
+    @patch("effects.time.sleep")
+    @patch("builtins.print")
+    def test_plain_output_while_paused(self, output, sleep):
+        player = Mock()
+        keys = iter([None, "l", "l", "l", "q"])
+        lines = [dict(t=2, d=1, text="Hello", translation="你好")]
+        effects.display(player, lines, 0, 10, keys.__next__, paused_at=2)
+        cues = [c.args[0] for c in output.call_args_list if c.args[0].startswith("[")]
+        self.assertEqual(cues, ["[00:02] 暫停 Hello\n        你好",
+                                "[00:02] 暫停 Hello", "[00:02] 暫停 你好",
+                                "[00:02] 暫停 Hello\n        你好"])
+        self.assertFalse(player.mock_calls)
 
 
 class HistoryTests(unittest.TestCase):
@@ -336,6 +423,54 @@ class HistoryTests(unittest.TestCase):
         self.path.parent.mkdir()
         self.path.write_text('{"song":"s105"}', encoding="utf8")
         self.assertEqual(self.reload().library.preferred, "yue")
+        self.assertEqual(self.reload().playback.lyric_mode, "both")
+
+    def test_invalid_lyric_mode(self):
+        self.path.parent.mkdir()
+        self.path.write_text('{"lyric_mode":[],"volume":35}', encoding="utf8")
+        self.assertEqual(self.reload().playback, effects.Playback(volume=35))
+
+    @patch("effects.sys.platform", "darwin")
+    @patch("effects.MacPlayer")
+    @patch("effects.keyboard")
+    @patch("effects.screen")
+    @patch("builtins.print")
+    def test_lyrics_flag_overrides_history(self, output, screen, keyboard, backend):
+        screen.return_value.__enter__.return_value = False
+        backend.return_value.position.return_value = 12.5
+        keyboard.return_value.__enter__.return_value = lambda: "q"
+        with patch.object(effects.Path, "home", return_value=self.path.parent):
+            for mode in ("zh", "original", "both"):
+                with patch("sys.argv", ["effects", "s105", "--lyrics", mode]):
+                    effects.main()
+                saved = effects.History(self.path.parent / ".effects/playback.json")
+                saved.load(self.songs)
+                self.assertEqual(saved.playback.lyric_mode, mode)
+                self.assertEqual((saved.song, saved.position), ("s105", 12.5))
+
+    @patch("effects.time.sleep")
+    @patch("effects.screen")
+    @patch("effects.keyboard")
+    @patch("builtins.print")
+    def test_lyrics_across_language_switch_and_restart(self, output, keyboard, screen, sleep):
+        backend = Mock()
+        screen.return_value.__enter__.return_value = True
+        backend.return_value.position.return_value = 12
+        keyboard.return_value.__enter__.return_value = iter(
+            ["l", "l", "1", "l", "4", None, "q"]).__next__
+        songs = list(self.songs.values())
+        effects.run(songs, 33, backend, 12, 0, self.reload())
+        views = [c.args[0] for c in output.call_args_list]
+        self.assertIn("Lucky cat Bu Bu", views[0])
+        self.assertNotIn("今日為你送上祝福", views[0])
+        self.assertIn("今日為你送上祝福", views[1])
+        self.assertNotIn("Lucky cat Bu Bu", views[1])
+        self.assertNotIn("L 切換歌詞", views[2])
+        self.assertIn("招財喵布布送來祝福滿滿", views[3])
+        self.assertNotIn("送嚟", views[3])
+        saved = self.reload()
+        self.assertEqual((saved.song, saved.playback.lyric_mode), ("s105", "zh"))
+        self.assertEqual(backend.return_value.play.call_count, 3)
 
     def test_switch_timing(self):
         data = {s["id"]: effects.assignment(s["src"])["lines"] for s in self.songs.values()}

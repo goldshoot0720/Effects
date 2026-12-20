@@ -23,6 +23,7 @@ def build():
             shutil.copy2(file, stage)
         (stage / "data/song").mkdir(parents=True)
         shutil.copy2(ROOT / "data/songs.js", stage / "data")
+        shutil.copy2(ROOT / "data/cli_yue_zh.json", stage / "data")
         hashes = {}
         for song in songs:
             shutil.copy2(ROOT / song["src"], stage / song["src"])

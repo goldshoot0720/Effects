@@ -181,7 +181,7 @@ pwsh scripts/build-release.ps1 -Version 2.0.0
 從本機專案根目錄安裝（macOS）：
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.3.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts ./cli/effects-cli-1.4.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -189,14 +189,14 @@ effects
 Windows CMD 和 PowerShell 使用 npm 預設全域目錄，請確認該目錄已加入 PATH。PowerShell 可用 `effects.cmd` 啟動。
 
 ```bat
-npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.3.0.tgz
+npm.cmd install -g --allow-remote=root --ignore-scripts ./cli/effects-cli-1.4.0.tgz
 effects.cmd
 ```
 
 安裝包推送至 GitHub main 分支後，macOS 可直接使用以下指令。Windows 可將上述本機檔案路徑換成同一個網址。
 
 ```sh
-npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.3.0.tgz
+npm install -g --prefix "$HOME/.local" --allow-remote=root --ignore-scripts https://raw.githubusercontent.com/goldshoot0720/Effects/main/cli/effects-cli-1.4.0.tgz
 export PATH="$HOME/.local/bin:$PATH"
 effects
 ```
@@ -229,7 +229,7 @@ effects
 | 英文版從第 12 秒開始 | `python3 effects.py s103 --start 12` | `py -3 effects.py s103 --start 12` |
 | 日文版歌詞延後 200 毫秒 | `python3 effects.py s104 --offset -200` | `py -3 effects.py s104 --offset -200` |
 
-Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進度逐行輸出，過場顯示 ♫，英日版附繁中翻譯。若歌詞太慢，可用 `--offset 150` 提前 150 毫秒。
+Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進度逐行輸出，過場顯示 ♫，英、日、粵語版都附繁中翻譯。若歌詞太慢，可用 `--offset 150` 提前 150 毫秒。
 
 選歌時輸入編號或歌曲 ID，再按 Enter。直接指定 ID 可跳過選單。播放中按鍵立即生效，無須按 Enter。
 
@@ -238,12 +238,29 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 | 空白鍵 | 暫停或繼續 |
 | ↑ 或 P / ↓ 或 N | 上一首 / 下一首，依清單順序首尾循環 |
 | ← 或 A / → 或 D | 倒轉 / 快轉 5 秒 |
+| L | 切換歌詞顯示，適用於英、日、粵語版本 |
 | M | 停止並返回選歌 |
 | Q | 離開 |
 
 暫停時可前後跳轉並查看同步歌詞，按空白鍵從新位置繼續。切歌會從新曲開頭播放，單曲自然播完後結束程式。
 
 播放畫面在原位更新進度條、目前時間與總時間（分:秒）。中央以亮青色粗體和 ▶ 標出當前歌詞，上下分別顯示上一句和下一句。前奏、間奏與尾奏用 ♫ 表示。輸出重新導向或終端機不支援 ANSI 控制時，改為逐行輸出時間與歌詞。
+
+### 切換歌詞顯示（1.4.0）
+
+播放英文、日文或粵語版本時，按 `L` 依序切換**雙語 → 原文 → 繁體中文 → 雙語**。播放中或暫停時都能切換。上一句、目前這句、下一句會一起更新，音訊語言與播放位置維持不變。畫面上方會顯示目前模式。
+
+| 模式 | 畫面顯示 | 啟動範例 |
+| --- | --- | --- |
+| 雙語（預設） | 原文在上，繁中在下，相同文字只顯示一次 | `effects s105 --lyrics both` |
+| 原文 | 只顯示該錄音版本的歌詞 | `effects s103 --lyrics original` |
+| 繁體中文 | 只顯示繁中譯文，粵語版使用書面繁中 | `effects s104 --lyrics zh` |
+
+英、日、粵語共用一個顯示偏好，切歌、切換語言與重新啟動後都會沿用。中文錄音只顯示中文原文，並保留其他語言的設定。用 `--lyrics` 指定模式時，播放器也會記住該選擇。數字鍵 `1` 至 `4` 才會切換錄音版本。
+
+長句會依終端機寬度換行。視窗較小時，播放器會縮短快捷鍵提示，優先顯示當前歌詞與譯文。把視窗放大到 80 欄、24 行即可看到完整操作說明與前後句。
+
+譯文隨安裝包提供，可離線使用。英、日版沿用曲庫翻譯。粵語版依原句查找 [CLI 粵語對照表](data/cli_yue_zh.json)，沿用粵語錄音的字幕時間碼。
 
 ### 音量與播放模式
 
@@ -261,7 +278,7 @@ Windows 若沒有 `py` 啟動器，可改用 `python`。歌詞依音訊播放進
 
 直接執行 `python3 effects.py`（Windows 用 `py -3 effects.py`）。若有播放記錄，會顯示上次的歌曲、進度、音量和模式。按 Enter 從上次位置繼續，或輸入 B 從頭播放、M 重新選歌、Q 離開，再按 Enter。單曲自然播完後，記錄位置歸零。
 
-指定歌曲 ID 或 `--start` 會略過續播提示，仍會還原音量、靜音和播放模式。隨機模式會重新洗牌。
+指定歌曲 ID 或 `--start` 會略過續播提示，仍會還原音量、靜音、播放模式和歌詞顯示偏好。隨機模式會重新洗牌。
 
 播放時每 5 秒自動儲存，暫停、跳轉、調整音量、切換模式、返回選單及正常退出時也會儲存。記錄位於 macOS 的 `~/.effects/playback.json` 或 Windows 的 `%USERPROFILE%\.effects\playback.json`。關閉程式後刪除該檔即可重設。
 

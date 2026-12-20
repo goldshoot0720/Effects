@@ -1,6 +1,6 @@
 {
   "name": "effects-cli",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "鋒兄宇宙終端機同步歌詞播放器",
   "bin": {"effects": "effects.js"},
   "files": ["effects.js", "effects.py", "audio.json", "data"],
